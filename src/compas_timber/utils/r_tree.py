@@ -37,8 +37,9 @@ def find_neighboring_elements(elements, inflate_by=0.0):
     neighbors = []
     for index, bbox in enumerate(b_boxes):
         for found_index in r_tree.intersection(bbox):
-            pair = {elements[index], elements[found_index]}
-            if found_index != index and pair not in neighbors:
-                neighbors.append(pair)
+            # every overlap is found twice, as (a, b) and (b, a), and each box also finds itself.
+            # keeping only found_index > index yields each pair exactly once.
+            if found_index > index:
+                neighbors.append({elements[index], elements[found_index]})
 
     return neighbors

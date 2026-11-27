@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed `RectangularPlate` keeping stale cached geometry after a hole was added.
 * Fixed `ScrewFastenerSystem` losing its `Screw` objects (turned into plain dicts) when serialized or copied.
 * Removed a dead frame assignment in `TButtJoint.fastener_anchors`.
+* Sped up `find_neighboring_elements()` (used by `TimberModel.compute_topologies()`) by removing a quadratic-time duplicate check on the found pairs.
 
 ### Removed
 
