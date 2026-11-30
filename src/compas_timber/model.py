@@ -18,13 +18,17 @@ from compas_timber.connections import Joint
 from compas_timber.connections import JointCandidate
 from compas_timber.connections import get_connection_candidate
 from compas_timber.elements import Beam
-from compas_timber.elements import Fastener
 from compas_timber.elements import Layer
 from compas_timber.elements import Panel
 from compas_timber.elements import Plate
 from compas_timber.errors import BeamJoiningError
+from compas_timber.errors import FastenerApplicationError
+from compas_timber.errors import FeatureApplicationError
+from compas_timber.fasteners import Fastener
 from compas_timber.structural import BeamStructuralElementSolver
 from compas_timber.structural import StructuralSegment
+from compas_timber.structural import StructuralSurface
+from compas_timber.structural import StructuralSurfaceLine
 
 
 class TimberModel(Model):
@@ -48,7 +52,7 @@ class TimberModel(Model):
         A list of all panels assigned to this model.
     layers : list[:class:`~compas_timber.elements.Layer`]
         A list of all layers assigned to this model.
-    fasteners : list[:class:`~compas_timber.elements.Fastener`]
+    fasteners : list[:class:`~compas_timber.fasteners.Fastener`]
         A list of all fasteners assigned to this model.
 
     center_of_mass : :class:`~compas.geometry.Point`
@@ -63,13 +67,14 @@ class TimberModel(Model):
 
     """
 
-    _TIMBER_GRAPH_EDGE_ATTRIBUTES = {"joints": None, "candidates": None, "structural_segments": None}
-    _TIMBER_GRAPH_NODE_ATTRIBUTES = {"structural_segments": None}
+    _TIMBER_GRAPH_EDGE_ATTRIBUTES = {"joints": None, "candidates": None, "structural_segments": None, "structural_surface_lines": None}
+    _TIMBER_GRAPH_NODE_ATTRIBUTES = {"structural_segments": None, "structural_surfaces": None}
 
     @property
     def __data__(self):
         data = super().__data__
         data["joints"] = self._joints
+        # Fasteners are now regular elements in the model tree, so they serialize with the rest of the elements.
         return data
 
     @classmethod
@@ -82,10 +87,31 @@ class TimberModel(Model):
         for joint in model._joints.values():
             joint.restore_elements_from_keys(model)
 
+        for fastener in model.fasteners:
+            for part in fastener.all_parts:
+                part.restore_elements_from_keys(model)
         for candidate in model.joint_candidates:
             candidate.restore_elements_from_keys(model)
 
+        model._restore_structural_surface_parents()
+
         return model
+
+    def _restore_structural_surface_parents(self):
+        # Structural surfaces and surface lines serialize their parents by guid only, to avoid embedding
+        # the plates (and surfaces) a second time. Restore the references after deserialization.
+        surfaces_by_guid = {}
+        for plate in self.plates:
+            for surface in self.get_plate_structural_surfaces(plate):
+                surface.parent_plate = plate
+                surfaces_by_guid[str(surface.guid)] = surface
+
+        for edge in self._graph.edges():
+            for line in self._graph.edge_attribute(edge, "structural_surface_lines") or []:
+                if line.parent_plate is None and line.parent_plate_guid in self._elements:
+                    line.parent_plate = self._elements[line.parent_plate_guid]
+                if line.parent_surface is None and line.parent_surface_guid in surfaces_by_guid:
+                    line.parent_surface = surfaces_by_guid[line.parent_surface_guid]
 
     def __init__(self, tolerance=None, **kwargs):
         super(TimberModel, self).__init__()
@@ -453,6 +479,63 @@ class TimberModel(Model):
             # (``joints`` vs. ``candidates``)
             self._graph.edge_attribute(edge, "candidates", candidate)
 
+    def add_fastener(self, fastener, elements: list):
+        """
+        Adds a fastener to the model.
+
+        The fastener is added to the model as a regular element. Its parts are added as children of the fastener in the
+        model tree. A reference to the fastener (its guid) is stored under the "fasteners" attribute on the edge(s)
+        connecting the specified elements. If two elements are not yet connected by an edge, a new edge is created.
+
+        Parameters
+        ----------
+
+        fastener : :class:`~compas_timber.fasteners.Fastener`
+            The fastener to be added to the model and connecting the elements.
+        elements : list[:class:`~compas_timber.elements.Element`]
+            The elements to be connected by the fastener.
+
+        """
+        # 1: add the fastener and its (staged) part subtree to the model tree
+        # parts may be nested (a part can own child parts), so the staged subtree is added depth-first, each part
+        # becoming a child of its parent.
+        staged_parts = list(fastener.parts)
+        self.add_element(fastener)
+        for part in staged_parts:
+            self._add_staged_part_subtree(part, fastener)
+
+        fastener_guid = str(fastener.guid)
+
+        # 2: reference the fastener on the edge(s) connecting the elements it fastens
+        # (this is how the fastener sits on the beam-beam edge alongside the joint)
+        for ia, element_a in enumerate(elements):
+            for ib, element_b in enumerate(elements):
+                if element_a is element_b or ia < ib:
+                    continue
+                interaction = self.has_interaction(element_a, element_b)
+                if interaction:
+                    edge = (element_a.graphnode, element_b.graphnode)
+                    if not self._graph.has_edge(edge):
+                        edge = (element_b.graphnode, element_a.graphnode)
+
+                else:
+                    edge = self.add_interaction(element_a, element_b)
+
+                edge_fasteners = list(self._graph.edge_attribute(edge, "fasteners") or [])
+                edge_fasteners.append(fastener_guid)
+                self._graph.edge_attribute(edge, "fasteners", value=edge_fasteners)
+
+    def _add_staged_part_subtree(self, part, parent):
+        """Recursively add a staged fastener part and its staged children to the model tree.
+
+        The staged children must be captured before ``part`` is added to the model, because adding it flips
+        ``part.parts`` from the staging list to the (still empty) tree children.
+        """
+        staged_children = list(part.parts)
+        self.add_element(part, parent=parent)
+        for child in staged_children:
+            self._add_staged_part_subtree(child, part)
+
     def add_structural_connector_segments(self, element_a: Element, element_b: Element, segments: List[StructuralSegment]) -> None:
         """Adds structural segments to the interaction (edge) between two elements.
 
@@ -550,6 +633,94 @@ class TimberModel(Model):
         """
         segments = cast(List[StructuralSegment], self._graph.node_attribute(beam.graphnode, "structural_segments"))
         return segments or []
+
+    def add_plate_structural_surfaces(self, plate: Plate, surfaces: List[StructuralSurface]) -> None:
+        """Adds structural surfaces to the model node corresponding to the given plate.
+
+        Notes
+        -----
+        Normally, this method shouldn't be called directly. Use :class:`~compas_timber.structural.PlateStructuralElementSolver` to add structural surfaces.
+
+        Parameters
+        ----------
+        plate : :class:`~compas_timber.elements.Plate`
+            The plate to which the structural surfaces belong.
+        surfaces : list[:class:`~compas_timber.structural.StructuralSurface`]
+            The structural surfaces to add.
+        """
+        node = plate.graphnode
+        existing_surfaces = cast(List[StructuralSurface], self._graph.node_attribute(node, "structural_surfaces")) or []
+        existing_surfaces.extend(surfaces)
+        self._graph.node_attribute(node, "structural_surfaces", existing_surfaces)
+
+    def get_plate_structural_surfaces(self, plate: Plate) -> List[StructuralSurface]:
+        """Gets the structural surfaces assigned to the given plate.
+
+        Parameters
+        ----------
+        plate : :class:`~compas_timber.elements.Plate`
+            The plate whose structural surfaces to retrieve.
+
+        Returns
+        -------
+        list[:class:`~compas_timber.structural.StructuralSurface`]
+            The structural surfaces assigned to the plate.
+        """
+        surfaces = cast(List[StructuralSurface], self._graph.node_attribute(plate.graphnode, "structural_surfaces"))
+        return surfaces or []
+
+    def remove_plate_structural_surfaces(self, plate: Plate) -> None:
+        """Removes the structural surfaces assigned to the given plate.
+
+        Parameters
+        ----------
+        plate : :class:`~compas_timber.elements.Plate`
+            The plate whose structural surfaces to remove.
+        """
+        # not node_attribute(..., None): a value of None makes that a read
+        self._graph.unset_node_attribute(plate.graphnode, "structural_surfaces")
+
+    def add_structural_surface_lines(self, element_a: Element, element_b: Element, lines: List[StructuralSurfaceLine]) -> None:
+        """Adds structural surface lines to the interaction (edge) between two elements.
+
+        Notes
+        -----
+        Normally, this method shouldn't be called directly. Use :class:`~compas_timber.structural.PlateStructuralElementSolver` to add structural surface lines.
+
+        Parameters
+        ----------
+        element_a : :class:`~compas_timber.elements.TimberElement`
+            The first element.
+        element_b : :class:`~compas_timber.elements.TimberElement`
+            The second element.
+        lines : list[:class:`~compas_timber.structural.StructuralSurfaceLine`]
+            The structural surface lines to add.
+        """
+        edge = (element_a.graphnode, element_b.graphnode)
+        if edge not in self._graph.edges():
+            edge = (element_b.graphnode, element_a.graphnode)
+            if edge not in self._graph.edges():
+                raise ValueError("Interaction between elements {} and {} does not exist in the model.".format(element_a.name, element_b.name))
+
+        existing_lines = cast(List[StructuralSurfaceLine], self._graph.edge_attribute(edge, "structural_surface_lines")) or []
+        existing_lines.extend(lines)
+        self._graph.edge_attribute(edge, "structural_surface_lines", existing_lines)
+
+    def remove_structural_surface_lines(self, element_a: Element, element_b: Element) -> None:
+        """Removes the structural surface lines from the interaction (edge) between two elements.
+
+        Parameters
+        ----------
+        element_a : :class:`~compas_timber.elements.TimberElement`
+            The first element.
+        element_b : :class:`~compas_timber.elements.TimberElement`
+            The second element.
+        """
+        edge = (element_a.graphnode, element_b.graphnode)
+        if edge not in self._graph.edges():
+            edge = (element_b.graphnode, element_a.graphnode)
+        if edge in self._graph.edges():
+            self._graph.unset_edge_attribute(edge, "structural_surface_lines")
 
     def remove_beam_structural_segments(self, beam: Beam) -> None:
         """Removes all structural segments assigned to the given beam.
@@ -738,6 +909,50 @@ class TimberModel(Model):
                 if stop_on_first_error:
                     raise bje
         return errors
+
+    def process_fasteners(self, stop_on_first_error=False):
+        """
+        Process the fasteners of the model.
+        Applies the features of the fasteners in the model to their respective elements.
+
+        Parameters
+        ----------
+        stop_on_first_error : bool, optional
+            If True, the method will raise an exception on the first error it encounters. Default is False.
+
+        Returns
+        -------
+        list[:class:`~compas_timber.errors.FastenerApplicationError`]
+            A list of errors that occurred during the fastener application process.
+        """
+        errors = []
+
+        for fastener in self.fasteners:
+            try:
+                fastener.apply_fastening_features()
+            except (ValueError, FeatureApplicationError) as error:
+                elements = self._elements_connected_by_fastener(fastener)
+                bje = FastenerApplicationError(elements, fastener, message=str(error))
+                errors.append(bje)
+                if stop_on_first_error:
+                    raise bje
+
+        return errors
+
+    def _elements_connected_by_fastener(self, fastener):
+        """Return the timber elements referenced by the given fastener on the interaction graph."""
+        fastener_guid = str(fastener.guid)
+        elements = []
+        for edge in self._graph.edges():
+            edge_fasteners = self._graph.edge_attribute(edge, "fasteners")
+            if not edge_fasteners or fastener_guid not in edge_fasteners:
+                continue
+            for node in edge:
+                element_guid = self._graph.node_attribute(node, "element")
+                element = self._elements[element_guid]
+                if element not in elements:
+                    elements.append(element)
+        return elements
 
     def create_beam_structural_segments(self, solver=None) -> None:
         """Creates structural segments for all beams in the model based on their joints.
