@@ -8,6 +8,10 @@ from compas_timber.connections.utilities import (
 from compas_timber.connections.solver import JointTopology
 from compas_timber.elements import Beam
 from compas_timber.connections import Cluster
+from compas_timber.connections import KButtJoint
+from compas_timber.connections import KMiterJoint
+from compas_timber.errors import BeamJoiningError
+from compas_timber.model import TimberModel
 
 
 @pytest.fixture
@@ -197,3 +201,15 @@ def test_parse_return_types():
 
     assert isinstance(cross_beams, list)
     assert isinstance(main_beams, list)
+
+
+@pytest.mark.parametrize("joint_type", [KMiterJoint, KButtJoint])
+def test_k_joint_promote_cluster_requires_one_cross_beam(sample_beams, joint_type):
+    """K joints refuse clusters that do not resolve to exactly one cross beam."""
+    beam_a, beam_b, beam_c, beam_d = sample_beams
+
+    # two T joints with different cross beams
+    cluster = Cluster([create_mock_joint(JointTopology.TOPO_T, [beam_a, beam_b]), create_mock_joint(JointTopology.TOPO_T, [beam_c, beam_d])])
+
+    with pytest.raises(BeamJoiningError):
+        joint_type.promote_cluster(TimberModel(), cluster)
