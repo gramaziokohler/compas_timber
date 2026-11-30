@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Breaking
+
+* Fasteners moved from `compas_timber.elements` to the new `compas_timber.fasteners` module and were redesigned. Removed `compas_timber.elements.Fastener`, `FastenerTimberInterface`, `BallNodeFastener` and `PlateFastener`; use a `FastenerSystem` (`PlateFastenerSystem`, `ScrewFastenerSystem`, `DowelFastenerSystem`, `BallNodeFastenerSystem`) bound to a joint's `fastener_anchors` instead.
+* `TButtJoint` no longer takes a `fastener` argument. Create the joint, then bind a `FastenerSystem` to `joint.fastener_anchors` and add the result with `TimberModel.add_fastener()`.
+* `BallNodeJoint` is now constructed from `*elements` and an optional `BallNodeFastenerParameters`; `BallNodeJoint.create()` builds and adds its ball-node fastener.
+* JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
+
 ### Added
 * `BTLxWriter` now numbers each part's processings so that `ProcessID` is unique within the part and never 0. Previously duplicates were emitted and rejected by consumers.
 * `BTLxWriter` now declares BTLx version 2.3.0 instead of 2.0.0, and takes a `version` argument to declare another. `xsi:schemaLocation` is derived from it, so the two can no longer disagree.
@@ -21,6 +28,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added `examples/model/0014_joint_explorer.py`, an interactive COMPAS viewer app to pick a beam joint type and change its parameters with sliders.
 * Added `TRotationalTenonMortiseJoint`: a hooked tenon in the main beam's cross section, swung into a mortise in the cross beam's face by turning the main beam about `rotation_axis`, which runs along it. The joint goes together from the cross beam's top or bottom face, like a dovetail. On top of the parameters of `TTenonMortiseJoint` it takes `rotation_radius`, `axis_offset` (which, with `start_y`, places the axis in the main beam's cross section), `profile` (`RotationalTenonProfile.PARALLEL`, or `CONICAL`, which tapers both flanks to `width` from `start_width`), `end_mill` (`EndMillType.FLAT` or `DOVETAIL`), `tool_angle` and `tool_diameter`, which reports a mortise narrower than the end mill or tip corners tighter than it. The mortise is milled into the cross beam's face and the tenon out of the main beam's end, as `FreeContour` processings whose arcs are exact NURBS curves. A main beam at an angle still turns about an axis along it: its end stays flush with the cross beam's face, the tenon reaching out of it along the main beam, milled out of the main beam's end with a `DualContour` down to the slanted shoulder, and the mortise is the tenon's shape: a `DualContour` from the cross beam's face down to the tenon's square end, its walls following the main beam, tilted to the face as with a conical tool. `release_angle` gives the turn which brings the tenon out of the cross beam, `return_angle` the one at which it would come round to it again.
 * Added a guide to `TRotationalTenonMortiseJoint` to the documentation: getting it, its parameters and errors, fabrication and the joint explorer.
+* Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
+* Added `FastenerAnchor`, `FastenerAnchors` and `AnchorKind`, which a joint publishes through its `fastener_anchors` property to say where a fastener may attach. `TButtJoint` and `BallNodeJoint` publish anchors.
+* Added fastener types `RectangularPlate` / `PlateHole` with `PlateFastenerSystem`, `Screw` with `ScrewFastenerSystem`, `Dowel` with `DowelFastenerSystem`, `BallNodeCore` / `BallNodeRod` / `BallNodePlate` with `BallNodeFastenerSystem` and `BallNodeFastenerParameters`, and `GeometryPart` for arbitrary geometry.
+* Added `TimberModel.add_fastener(fastener, elements)`, which adds the fastener and its parts to the model tree and references the fastener on the graph edges between the fastened elements, and `TimberModel.process_fasteners()`, which applies the fasteners' features and returns `FastenerApplicationError`s.
+* Added protobuf messages for the new fastener types, including the `FastenerSystem` subclasses.
+* Added `StructuralSurface` and `StructuralSurfaceLine` to `compas_timber.structural`: the analytical mid-surface of a plate, and a line on such a surface (e.g. where two plates are connected). Both implement `__data__` and reference their parent plate and surface by guid instead of embedding them; `TimberModel` restores the object references when it is deserialized.
+* Added `PlateSurfaceGenerator`, `PlateConnectionGenerator`, `SimplePlateSurfaceGenerator`, `SimplePlateConnectionGenerator` and `PlateStructuralElementSolver` to `compas_timber.structural`, which create structural surfaces for plates and connection lines for their joints. `SimplePlateSurfaceGenerator` stretches a plate's mid-surface at the joined edge (from the joint's segment index) onto the other plate's mid-plane, and running the solver again replaces the surfaces and lines it stored before.
+* Added `TimberModel.add_plate_structural_surfaces()`, `TimberModel.get_plate_structural_surfaces()`, `TimberModel.remove_plate_structural_surfaces()`, `TimberModel.add_structural_surface_lines()` and `TimberModel.remove_structural_surface_lines()`.
+* Added plate structural surfaces to `StructuralGraph.from_model()`, with `StructuralGraph.surfaces`, `StructuralGraph.surface_boundary_edges`, `StructuralGraph.surface_connection_edges` and `StructuralGraph.surface_lines()`.
+* Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
+* Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
 
 ### Changed
 * `FreeContour.get_ref_face_index()` now tests every contour point against each reference side, instead of fitting a plane to three of the points, which raised `ZeroDivisionError` when they were near collinear. It is stricter: all points must now lie on the side, not just the first.
@@ -37,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `brep_from_outlines()` moves an outline lying a little off its plane, as one read from a BTLx file, whose coordinates are rounded, onto it, and makes a side face whose corners then do not quite lie in one plane of two triangles, so that a `DualContour` on a tilted plane read from a BTLx file gets its geometry.
 * Fixed `DualContour.scale()` (and so `scaled()`, which the `BTLxWriter` uses for a model in metres) leaving its contours unscaled, and multiplying `depth_bounded` by the factor.
 * Fixed `DovetailMortise` failing to round a mortise limited at its top and open at its bottom: it read `length_limited_top`, which only `DovetailTenon` has, instead of its `limitation_top`.
+* Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
+* Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
+* Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
+* Fixed `RectangularPlate` keeping stale cached geometry after a hole was added.
+* Fixed `ScrewFastenerSystem` losing its `Screw` objects (turned into plain dicts) when serialized or copied.
+* Removed a dead frame assignment in `TButtJoint.fastener_anchors`.
+* `SimpleBeamSegmentGenerator` now splits beams at the closest points between the centerlines of each joint interaction and at the points in the beam's `support_points` attribute, along the beam's `effective_centerline()`. Interactions with elements that have no centerline, such as fasteners, are skipped.
+* `SimpleJointConnectorGenerator` now connects the beams' `effective_centerline()`s, and takes `max_candidate_connector_distance` (10 mm by default) and `use_candidate_connectors` to limit or skip connectors derived from joint candidates.
 
 ### Removed
 
