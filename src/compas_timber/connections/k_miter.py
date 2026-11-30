@@ -68,26 +68,34 @@ class KMiterJoint(Joint):
     @property
     def __data__(self):
         data = super().__data__
-        data["cross_beam_guid"] = self.cross_beam_guid
-        data["main_beams_guids"] = self.main_beams_guids
         data["mill_depth"] = self.mill_depth
         data["force_pocket"] = self.force_pocket
         data["conical_tool"] = self.conical_tool
         return data
 
     def __init__(self, cross_beam: Beam = None, *main_beams: Beam, mill_depth: float = 0, force_pocket: bool = False, conical_tool=False, **kwargs):
+        # elements are stored as (*main_beams, cross_beam); during de-serialization they are restored from `element_guids`
         super().__init__(
             elements=(main_beams + (cross_beam,)),
             **kwargs,
         )
-        self.cross_beam = cross_beam
-        self.main_beams = list(main_beams)
         self.mill_depth = mill_depth
         self.force_pocket = force_pocket
         self.conical_tool = conical_tool
-        self.cross_beam_guid = kwargs.get("cross_beam_guid", None) or str(cross_beam.guid)
-        self.main_beams_guids = [str(beam.guid) for beam in self.main_beams]
         self.features = []
+
+    @property
+    def cross_beam(self) -> Beam:
+        return self._elements[-1] if self._elements else None
+
+    @property
+    def main_beams(self) -> list[Beam]:
+        return list(self._elements[:-1])
+
+    @main_beams.setter
+    def main_beams(self, beams):
+        self._elements = tuple(beams) + (self.cross_beam,)
+        self.element_guids = tuple(str(e.guid) for e in self._elements)
 
     @property
     def beams(self) -> list[Beam]:
