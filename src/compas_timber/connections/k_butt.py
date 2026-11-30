@@ -4,6 +4,7 @@ from compas.geometry import intersection_line_line
 from compas.geometry import intersection_plane_plane
 
 from compas_timber.elements import Beam
+from compas_timber.errors import BeamJoiningError
 from compas_timber.fabrication import DoubleCut
 from compas_timber.fabrication import JackRafterCut
 from compas_timber.fabrication import Lap
@@ -55,10 +56,6 @@ class KButtJoint(Joint):
         If True, forces the use of a `Pocket` BTLx processing instead of a `Lap` in the cross beam. Default is False.
     conical_tool : bool
         If True, the pocket allows overhangs that require a conical tool to be milled. Default is False.
-    cross_beam_guid : str
-        The GUID of the cross beam.
-    main_beams_guids : list of str
-        The GUIDs of the main beams.
     features : list
         List of fabrication features added to the beams.
 
@@ -71,27 +68,34 @@ class KButtJoint(Joint):
     @property
     def __data__(self):
         data = super().__data__
-        data["cross_beam_guid"] = self.cross_beam_guid
-        data["main_beams_guids"] = self.main_beams_guids
         data["mill_depth"] = self.mill_depth
         data["force_pocket"] = self.force_pocket
         data["conical_tool"] = self.conical_tool
         return data
 
     def __init__(self, cross_beam: Beam = None, *main_beams: Beam, mill_depth: float = 0, force_pocket=False, conical_tool=False, **kwargs):
+        # elements are stored as (*main_beams, cross_beam); during de-serialization they are restored from `element_guids`
         super().__init__(
             elements=(main_beams + (cross_beam,)),
             **kwargs,
         )
-
-        self.cross_beam = cross_beam
-        self.main_beams = list(main_beams)
-        self.cross_beam_guid = kwargs.get("cross_beam_guid", None) or str(cross_beam.guid)
-        self.main_beams_guids = [str(beam.guid) for beam in main_beams]
         self.mill_depth = mill_depth
         self.force_pocket = force_pocket
         self.conical_tool = conical_tool
         self.features = []
+
+    @property
+    def cross_beam(self) -> Beam:
+        return self._elements[-1] if self._elements else None
+
+    @property
+    def main_beams(self) -> list[Beam]:
+        return list(self._elements[:-1])
+
+    @main_beams.setter
+    def main_beams(self, beams):
+        self._elements = tuple(beams) + (self.cross_beam,)
+        self.element_guids = tuple(str(e.guid) for e in self._elements)
 
     @property
     def beams(self):
@@ -137,6 +141,8 @@ class KButtJoint(Joint):
             The created joint instance.
         """
         cross_beams, main_beams = parse_cross_beams_and_main_beams_from_cluster(cluster)
+        if len(cross_beams) != 1:
+            raise BeamJoiningError(cross_beams, cls, "K-Butt joints require exactly one cross beam.")
         elements = list(cross_beams) + list(main_beams)
         return cls.create(model, *elements, **kwargs)
 

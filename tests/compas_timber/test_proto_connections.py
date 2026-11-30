@@ -14,6 +14,7 @@ from compas_pb import pb_load_bts
 from compas_timber.connections import CutPlaneSpec
 from compas_timber.connections import JointCandidate
 from compas_timber.connections import JointTopology
+from compas_timber.connections import KButtJoint
 from compas_timber.connections import KMiterJoint
 from compas_timber.connections import LButtJoint
 from compas_timber.connections import LMiterJoint
@@ -103,6 +104,15 @@ def test_k_miter_joint_roundtrip():
     assert list(other.element_guids) == list(joint.element_guids)
     assert other.mill_depth == 10.0
     assert other.force_pocket is True
+
+
+def test_k_butt_joint_roundtrip():
+    model, cross, a, b = _model_with_k_beams()
+    joint = KButtJoint.create(model, cross, a, b, mill_depth=10.0, conical_tool=True)
+    other = assert_lossless(joint)
+    assert list(other.element_guids) == list(joint.element_guids)
+    assert other.mill_depth == 10.0
+    assert other.conical_tool is True
 
 
 def test_joint_topology_and_location_roundtrip():

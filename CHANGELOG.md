@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added `KMiterJoint`.
 * Added `parse_cross_beams_and_main_beams_from_cluster` in `compas_timber.connections.utilities`.
 * Added the `KMiterJointData` protobuf message.
+* Added `KButtJoint`.
+* Added the `KButtJointData` protobuf message.
 
 ### Changed
 * Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
@@ -57,9 +59,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [3.0.1] 2026-11-17
 
 ### Added
-* Added `KMiterJoint`.
-* Added `KButtJoint`.
-* Added `parse_cross_beams_and_main_beams_from_cluster` in `compas_timber.connections.utilities`.
 
 ### Changed
 

@@ -69,3 +69,12 @@ def test_model_deserialization_with_K_butt_joint(beam_a, beam_b, cross_beam):
 
     assert len(new_model.joints) == 1
     assert isinstance(list(new_model.joints)[0], KButtJoint)
+
+    new_joint = list(new_model.joints)[0]
+    assert new_joint.cross_beam.guid == cross_beam.guid
+    assert {beam.guid for beam in new_joint.main_beams} == {beam_a.guid, beam_b.guid}
+    assert len(new_joint.elements) == 3
+    assert new_joint.mill_depth == 15.0
+
+    new_model.process_joinery()
+    assert new_joint.features
