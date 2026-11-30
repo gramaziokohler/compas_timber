@@ -26,8 +26,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added plate structural surfaces to `StructuralGraph.from_model()`, with `StructuralGraph.surfaces`, `StructuralGraph.surface_boundary_edges`, `StructuralGraph.surface_connection_edges` and `StructuralGraph.surface_lines()`.
 * Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
 * Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
+* Added the BTLx `Chamfer` processing in `compas_timber.fabrication`, which bevels any of a beam's four longitudinal edges at 45 degrees, with one flag per edge (`chamfer_edge_12` … `chamfer_edge_41`, named after the BTLx reference sides they join) and `ChamferExitType` (`orthogonal`, `angular`, `round`) for the shape at a limited end. It is written without a `ReferencePlaneID`, as BTLx defines it on the part's own coordinate system.
+* Added the `ChamferData` protobuf message.
+* Added `BTLxProcessing.HAS_REFERENCE_PLANE`. It is False for processings without a reference side (BTLx `ProcessingBaseType`, e.g. `Chamfer`): their `ref_side_index` is None and no `ReferencePlaneID` is written.
 
 ### Changed
+* Changed `BTLxProcessing.ref_side_index` to fall back to 0 (RS1) explicitly in its setter, and to be None only for processings with `HAS_REFERENCE_PLANE = False`. Setting an index on such a processing raises `ValueError`.
 * Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
 * Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
 * Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
