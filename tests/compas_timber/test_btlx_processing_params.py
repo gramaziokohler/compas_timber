@@ -1,3 +1,5 @@
+import pytest
+
 from collections import OrderedDict
 
 from compas.geometry import Point
@@ -61,6 +63,53 @@ class _MockProcessing(BTLxProcessing):
         data["test_int"] = self.test_int
         data["test_float"] = self.test_float
         data["test_bool"] = self.test_bool
+        return data
+
+
+class _MockProcessingWithReferenceSide(BTLxProcessing):
+    """Mock processing class placed on a reference side (BTLx ProcessingType) for testing."""
+
+    PROCESSING_NAME = "MockProcessingWithReferenceSide"
+    ATTRIBUTE_MAP = {
+        "TestFloat": AttributeSpec("test_float"),
+    }
+
+    def __init__(self, test_float=0.0, ref_side_index=None):
+        super(_MockProcessingWithReferenceSide, self).__init__(ref_side_index=ref_side_index)
+        self._test_float = test_float
+
+    @property
+    def test_float(self):
+        return self._test_float
+
+    @property
+    def __data__(self):
+        data = super(_MockProcessingWithReferenceSide, self).__data__
+        data["test_float"] = self.test_float
+        return data
+
+
+class _MockProcessingWithoutReferenceSide(BTLxProcessing):
+    """Mock processing class without a reference side (BTLx ProcessingBaseType) for testing."""
+
+    PROCESSING_NAME = "MockProcessingWithoutReferenceSide"
+    HAS_REFERENCE_PLANE = False
+    ATTRIBUTE_MAP = {
+        "TestFloat": AttributeSpec("test_float"),
+    }
+
+    def __init__(self, test_float=0.0, ref_side_index=None):
+        super(_MockProcessingWithoutReferenceSide, self).__init__(ref_side_index=ref_side_index)
+        self._test_float = test_float
+
+    @property
+    def test_float(self):
+        return self._test_float
+
+    @property
+    def __data__(self):
+        data = super(_MockProcessingWithoutReferenceSide, self).__data__
+        data["test_float"] = self.test_float
         return data
 
 
@@ -248,3 +297,54 @@ def test_free_contour_params_contour_passthrough():
     assert "Contour" in result
     assert isinstance(result["Contour"], Contour)
     assert result["Contour"].depth == 5.0
+
+
+# --- reference side (HAS_REFERENCE_PLANE) ---
+
+
+def test_has_reference_plane_defaults_to_true():
+    assert BTLxProcessing.HAS_REFERENCE_PLANE is True
+    assert _MockProcessingWithReferenceSide.HAS_REFERENCE_PLANE is True
+
+
+def test_ref_side_index_falls_back_to_rs1():
+    assert _MockProcessingWithReferenceSide().ref_side_index == 0
+
+
+def test_ref_side_index_explicit():
+    processing = _MockProcessingWithReferenceSide(ref_side_index=3)
+    assert processing.ref_side_index == 3
+    processing.ref_side_index = None
+    assert processing.ref_side_index == 0
+
+
+@pytest.mark.parametrize("ref_side_index", [-1, 6])
+def test_ref_side_index_out_of_range_raises(ref_side_index):
+    with pytest.raises(ValueError):
+        _MockProcessingWithReferenceSide(ref_side_index=ref_side_index)
+
+
+def test_header_has_one_based_reference_plane_id():
+    assert _MockProcessingWithReferenceSide().params.header_attributes["ReferencePlaneID"] == "1"
+    assert _MockProcessingWithReferenceSide(ref_side_index=3).params.header_attributes["ReferencePlaneID"] == "4"
+
+
+def test_ref_side_index_is_none_without_reference_side():
+    processing = _MockProcessingWithoutReferenceSide()
+    assert processing.ref_side_index is None
+    assert processing.__data__["ref_side_index"] is None
+
+
+@pytest.mark.parametrize("ref_side_index", [0, 3])
+def test_ref_side_index_raises_without_reference_side(ref_side_index):
+    with pytest.raises(ValueError):
+        _MockProcessingWithoutReferenceSide(ref_side_index=ref_side_index)
+    processing = _MockProcessingWithoutReferenceSide()
+    with pytest.raises(ValueError):
+        processing.ref_side_index = ref_side_index
+
+
+def test_header_has_no_reference_plane_id_without_reference_side():
+    header = _MockProcessingWithoutReferenceSide().params.header_attributes
+    assert "ReferencePlaneID" not in header
+    assert list(header) == ["Name", "Process", "Priority", "ProcessID"]

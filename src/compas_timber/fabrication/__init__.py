@@ -32,6 +32,7 @@ from .btlx import LimitationTopType
 from .btlx import AlignmentType
 from .btlx import MachiningLimits
 from .btlx import StepShapeType
+from .btlx import ChamferExitType
 from .btlx import BTLxFromGeometryDefinition
 from .btlx import Contour
 from .btlx import DualContour
@@ -39,6 +40,7 @@ from .longitudinal_cut import LongitudinalCut
 from .longitudinal_cut import LongitudinalCutProxy
 from .birds_mouth import BirdsMouth
 from .simple_scarf import SimpleScarf
+from .chamfer import Chamfer
 
 __all__ = [
     "BTLxWriter",
@@ -74,6 +76,7 @@ __all__ = [
     "AlignmentType",
     "MachiningLimits",
     "StepShapeType",
+    "ChamferExitType",
     "BTLxFromGeometryDefinition",
     "Contour",
     "DualContour",
@@ -82,4 +85,5 @@ __all__ = [
     "SimpleScarf",
     "LongitudinalCutProxy",
     "BirdsMouth",
+    "Chamfer",
 ]

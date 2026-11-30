@@ -35,10 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name, its subprocessings and its user attributes, whichever class wrote it.
 * Added user attributes to `BTLxProcessing`: `add_user_attribute()`, `add_user_attributes()` and `user_attributes`, written to BTLx as its `UserAttributes` and read back by the `BTLxReader`. They are information only, never parameters of the processing.
 * Added protobuf messages for `ProcessingGroup` (recursive), `Taper` and user attributes (`UserAttributeData`, with their type), and a `user_attributes` field to every processing message.
+* Added the BTLx `Chamfer` processing in `compas_timber.fabrication`, which bevels any of a beam's four longitudinal edges at 45 degrees, with one flag per edge (`chamfer_edge_12` … `chamfer_edge_41`, named after the BTLx reference sides they join) and `ChamferExitType` (`orthogonal`, `angular`, `round`) for the shape at a limited end. It is written without a `ReferencePlaneID`, as BTLx defines it on the part's own coordinate system.
+* Added the `ChamferData` protobuf message.
+* Added `BTLxProcessing.HAS_REFERENCE_PLANE`. It is False for processings without a reference side (BTLx `ProcessingBaseType`, e.g. `Chamfer`): their `ref_side_index` is None and no `ReferencePlaneID` is written.
 
 ### Changed
 * Fixed `BTLxWriter` ignoring a processing's `name`: if one is given, it is now written as the `Name` attribute, so processings can be told apart in a BTLx file.
 * Fixed the JSON deserialization of a `BTLxProcessing` with a `name`, which failed because `name` could not be set.
+* Changed `BTLxProcessing.ref_side_index` to fall back to 0 (RS1) explicitly in its setter, and to be None only for processings with `HAS_REFERENCE_PLANE = False`. Setting an index on such a processing raises `ValueError`.
 * Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
 * Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
 * Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
