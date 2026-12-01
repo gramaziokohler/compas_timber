@@ -12,12 +12,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Panels moved to the new [compas_arch](https://github.com/gramaziokohler/compas_arch) package, which depends on `compas_timber`. Removed `Panel`, `Layer`, `LayerDefinition` and `LayerStructure` from `compas_timber.elements`; `PanelJoint`, `PanelLButtJoint`, `PanelTButtJoint`, `PanelMiterJoint` and `PanelLLayerButtJoint` from `compas_timber.connections`; and the `compas_timber.panel_features` package. Import them from `compas_arch` instead, and use its `ArchModel` for `panels`, `layers` and `connect_adjacent_panels()`.
 * Removed `TimberModel.panels`, `TimberModel.layers` and `TimberModel.connect_adjacent_panels()`.
 * Removed the panel, layer, panel feature and panel joint messages from the protobuf schema; their field numbers in `ElementData` and `JointData` are reserved. Reading JSON or protobuf files that contain these types, written by an earlier version, is not supported.
+* Fasteners moved from `compas_timber.elements` to the new `compas_timber.fasteners` module and were redesigned. Removed `compas_timber.elements.Fastener`, `FastenerTimberInterface`, `BallNodeFastener` and `PlateFastener`; use a `FastenerSystem` (`PlateFastenerSystem`, `ScrewFastenerSystem`, `DowelFastenerSystem`, `BallNodeFastenerSystem`) bound to a joint's `fastener_anchors` instead.
+* `TButtJoint` no longer takes a `fastener` argument. Create the joint, then bind a `FastenerSystem` to `joint.fastener_anchors` and add the result with `TimberModel.add_fastener()`.
+* `BallNodeJoint` is now constructed from `*elements` and an optional `BallNodeFastenerParameters`; `BallNodeJoint.create()` builds and adds its ball-node fastener.
+* JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
 
 ### Added
+* Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
+* Added `FastenerAnchor`, `FastenerAnchors` and `AnchorKind`, which a joint publishes through its `fastener_anchors` property to say where a fastener may attach. `TButtJoint` and `BallNodeJoint` publish anchors.
+* Added fastener types `RectangularPlate` / `PlateHole` with `PlateFastenerSystem`, `Screw` with `ScrewFastenerSystem`, `Dowel` with `DowelFastenerSystem`, `BallNodeCore` / `BallNodeRod` / `BallNodePlate` with `BallNodeFastenerSystem` and `BallNodeFastenerParameters`, and `GeometryPart` for arbitrary geometry.
+* Added `TimberModel.add_fastener(fastener, elements)`, which adds the fastener and its parts to the model tree and references the fastener on the graph edges between the fastened elements, and `TimberModel.process_fasteners()`, which applies the fasteners' features and returns `FastenerApplicationError`s.
+* Added protobuf messages for the new fastener types, including the `FastenerSystem` subclasses.
+* Added `StructuralSurface` and `StructuralSurfaceLine` to `compas_timber.structural`: the analytical mid-surface of a plate, and a line on such a surface (e.g. where two plates are connected). Both implement `__data__` and reference their parent plate and surface by guid instead of embedding them; `TimberModel` restores the object references when it is deserialized.
+* Added `PlateSurfaceGenerator`, `PlateConnectionGenerator`, `SimplePlateSurfaceGenerator`, `SimplePlateConnectionGenerator` and `PlateStructuralElementSolver` to `compas_timber.structural`, which create structural surfaces for plates and connection lines for their joints. `SimplePlateSurfaceGenerator` stretches a plate's mid-surface at the joined edge (from the joint's segment index) onto the other plate's mid-plane, and running the solver again replaces the surfaces and lines it stored before.
+* Added `TimberModel.add_plate_structural_surfaces()`, `TimberModel.get_plate_structural_surfaces()`, `TimberModel.remove_plate_structural_surfaces()`, `TimberModel.add_structural_surface_lines()` and `TimberModel.remove_structural_surface_lines()`.
+* Added plate structural surfaces to `StructuralGraph.from_model()`, with `StructuralGraph.surfaces`, `StructuralGraph.surface_boundary_edges`, `StructuralGraph.surface_connection_edges` and `StructuralGraph.surface_lines()`.
+* Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
+* Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
 
 * Added `compas_timber.connections.is_connectable()`, which tells whether an element's type has a registered joint candidate handler.
 
 ### Changed
+* Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
+* Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
+* Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
+* Fixed `RectangularPlate` keeping stale cached geometry after a hole was added.
+* Fixed `ScrewFastenerSystem` losing its `Screw` objects (turned into plain dicts) when serialized or copied.
+* Removed a dead frame assignment in `TButtJoint.fastener_anchors`.
+* `SimpleBeamSegmentGenerator` now splits beams at the closest points between the centerlines of each joint interaction and at the points in the beam's `support_points` attribute, along the beam's `effective_centerline()`. Interactions with elements that have no centerline, such as fasteners, are skipped.
+* `SimpleJointConnectorGenerator` now connects the beams' `effective_centerline()`s, and takes `max_candidate_connector_distance` (10 mm by default) and `use_candidate_connectors` to limit or skip connectors derived from joint candidates.
 
 * `TimberModel.compute_topologies()` without `elements` now connects every element whose type has a registered handler, rather than a fixed list of beams, plates and panels. Element types registered by other packages are included.
 
@@ -198,6 +221,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [2.1.1-rc1] 2026-04-01
 
 ### Added
+
+* Added `ILapJoint` class for continuous parallel beam lap joint connections.
+* Added test coverage for `ILapJoint`.
 
 ### Changed
 

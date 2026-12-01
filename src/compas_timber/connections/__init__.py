@@ -3,6 +3,7 @@ from .butt_joint import ButtJoint
 from .i_simple_scarf import ISimpleScarf
 from .l_butt import LButtJoint
 from .l_lap import LLapJoint
+from .i_lap import ILapJoint
 from .l_miter import LMiterJoint
 from .l_french_ridge_lap import LFrenchRidgeLapJoint
 from .lap_joint import LapJoint
@@ -24,7 +25,6 @@ from .t_dovetail import TDovetailJoint
 from .mortise_tenon import MortiseTenonJoint
 from .t_tenon_mortise import TTenonMortiseJoint
 from .l_tenon_mortise import LTenonMortiseJoint
-from .ball_node import BallNodeJoint
 from .y_butt import YButtJoint
 from .oligina import TOliGinaJoint
 from .butt_joint import CutPlaneSpec
@@ -39,6 +39,7 @@ from .plate_butt_joint import PlateTButtJoint
 from .plate_miter_joint import PlateMiterJoint
 from .cluster import Cluster
 from .cluster import get_clusters_from_joint_candidates
+from .ball_node import BallNodeJoint
 from .cluster import get_topology_from_joints
 from .composite_joint import CompositeJoint
 
@@ -58,6 +59,7 @@ __all__ = [
     "XNotchJoint",
     "TLapJoint",
     "LLapJoint",
+    "ILapJoint",
     "JointCandidate",
     "PlateJointCandidate",
     "LFrenchRidgeLapJoint",
@@ -69,7 +71,6 @@ __all__ = [
     "is_connectable",
     "TDovetailJoint",
     "MortiseTenonJoint",
-    "BallNodeJoint",
     "TTenonMortiseJoint",
     "LTenonMortiseJoint",
     "YButtJoint",
@@ -86,6 +87,7 @@ __all__ = [
     "PlateTButtJoint",
     "PlateMiterJoint",
     "Cluster",
+    "BallNodeJoint",
     "get_clusters_from_joint_candidates",
     "get_topology_from_joints",
     "CompositeJoint",
