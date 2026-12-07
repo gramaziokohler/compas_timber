@@ -25,6 +25,7 @@ from compas_model.elements import Element
 
 from compas_timber.base import MODEL_CACHE
 from compas_timber.base import clear_element_cache
+from compas_timber.base import clear_model_cache
 from compas_timber.errors import FeatureApplicationError
 from compas_timber.panel_features import Opening
 from compas_timber.panel_features import OpeningType
@@ -212,10 +213,12 @@ class Panel(RigidPlacement, Element):
         self.plate_geometry.apply_edge_extensions()
         for layer in self.layers:
             layer.apply_edge_extensions()
+        clear_element_cache(self)
 
     def remove_blank_extension(self, edge_index: Optional[int] = None):
         """Removes any extension plane for the given edge index."""
         self.plate_geometry.remove_blank_extension(edge_index)
+        clear_element_cache(self)
 
     @property
     def features(self) -> list[PanelFeature]:
@@ -406,7 +409,9 @@ class Panel(RigidPlacement, Element):
 
         """
 
-        plate_geo = self.plate_geometry.compute_shape()
+        plate_geo = self.plate_geometry.compute_shape()  # applies the edge extensions to the outlines
+        # the outlines changed, so the cached boxes (blank, aabb, obb, ...) derived from them are stale
+        clear_model_cache(self)
         if include_features:
             for feature in self._features:
                 try:

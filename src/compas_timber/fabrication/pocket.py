@@ -658,14 +658,14 @@ class Pocket(BTLxProcessing):
             top_frame.xaxis = -top_frame.xaxis
         else:
             top_frame = element.ref_sides[self.ref_side_index]
-            top_frame.translate(top_frame.normal * tol)
+            top_frame = top_frame.translated(top_frame.normal * tol)
 
         # tilt start frame
         if self.machining_limits.face_limited_start:
             start_frame = bottom_frame.rotated(math.radians(180-self.tilt_start_side), bottom_frame.xaxis, point=bottom_frame.point)
         else:
             start_frame = element.ref_sides[4]
-            start_frame.translate(start_frame.normal * tol)
+            start_frame = start_frame.translated(start_frame.normal * tol)
 
         # tilt end frame
         if self.machining_limits.face_limited_end:
@@ -673,7 +673,7 @@ class Pocket(BTLxProcessing):
             end_frame.rotate(math.radians(180-self.tilt_end_side), -end_frame.xaxis, point=end_frame.point)
         else:
             end_frame = element.ref_sides[5]
-            end_frame.translate(end_frame.normal * tol)
+            end_frame = end_frame.translated(end_frame.normal * tol)
 
         # Rotate the bottom frame so its xaxis is aligned to the axis of rotation.
         bottom_frame.rotate(math.radians(180-self.internal_angle), -bottom_frame.normal, point=bottom_frame.point)
@@ -683,7 +683,7 @@ class Pocket(BTLxProcessing):
             front_frame = bottom_frame.rotated(-math.radians(self.tilt_ref_side), bottom_frame.xaxis, point=bottom_frame.point)
         else:
             front_frame = element.front_side(self.ref_side_index)
-            front_frame.translate(front_frame.normal * tol)
+            front_frame = front_frame.translated(front_frame.normal * tol)
 
         # tilt back frame
         if self.machining_limits.face_limited_back:
@@ -692,7 +692,7 @@ class Pocket(BTLxProcessing):
             back_frame.translate(bottom_frame.yaxis * self.width)
         else:
             back_frame = element.back_side(self.ref_side_index)
-            back_frame.translate(back_frame.normal * tol)
+            back_frame = back_frame.translated(back_frame.normal * tol)
 
         frames = [start_frame, end_frame, top_frame, bottom_frame, front_frame, back_frame]
         return [Plane.from_frame(frame) for frame in frames]

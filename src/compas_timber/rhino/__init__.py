@@ -27,16 +27,19 @@ def find_neighboring_elements(elements, inflate_by=0.0):
         searched_id = e_args.Tag
         found_id = e_args.Id
 
-        # eliminate duplicates (1, 2) == (2, 1)
-        pair = {elements[searched_id], elements[found_id]}
-        if searched_id != found_id and pair not in neighbors:
-            neighbors.append(pair)
+        # every overlap is found twice, as (a, b) and (b, a), and each box also finds itself.
+        # keeping only found_id > searched_id yields each pair exactly once.
+        if found_id > searched_id:
+            neighbors.append({elements[searched_id], elements[found_id]})
 
     rtree = Rhino.Geometry.RTree()
     bboxes = []
+    # grow each box by half of `inflate_by` on every side, so boxes up to `inflate_by` apart overlap.
+    # this matches `compute_aabb(inflate_by)`, but reuses the element's cached `aabb`.
+    offset = inflate_by * 0.5
     for index, element in enumerate(elements):
-        aabb = element.compute_aabb(inflate_by)
-        bb = Rhino.Geometry.BoundingBox(aabb.xmin, aabb.ymin, aabb.zmin, aabb.xmax, aabb.ymax, aabb.zmax)
+        aabb = element.aabb
+        bb = Rhino.Geometry.BoundingBox(aabb.xmin - offset, aabb.ymin - offset, aabb.zmin - offset, aabb.xmax + offset, aabb.ymax + offset, aabb.zmax + offset)
         bboxes.append(bb)
         rtree.Insert(bb, index)
 

@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed `RectangularPlate` keeping stale cached geometry after a hole was added.
 * Fixed `ScrewFastenerSystem` losing its `Screw` objects (turned into plain dicts) when serialized or copied.
 * Removed a dead frame assignment in `TButtJoint.fastener_anchors`.
-* Sped up `find_neighboring_elements()` (used by `TimberModel.compute_topologies()`) by removing a quadratic-time duplicate check on the found pairs.
+* Sped up `find_neighboring_elements()`, in both the `rtree` and the Rhino implementation, (used by `TimberModel.compute_topologies()`) by removing a quadratic-time duplicate check on the found pairs.
+* Changed `TimberElement.frame`, `TimberElement.ref_sides` and `Beam.centerline` to be cached, and cleared with the element's other model-space caches. The returned objects are shared, so modifying one in place (e.g. `beam.ref_sides[0].translate(...)`) now corrupts the cache: use `translated()` or `copy()` instead. Updated the joints and processings that did this.
+* Changed `find_neighboring_elements()` to use the element's cached `aabb` instead of computing a new one on every call.
+* Fixed `Plate`, `Panel` and `Layer` keeping a stale cached `blank`, `aabb` and `obb` after their outlines were changed by edge extensions.
 
 ### Removed
 

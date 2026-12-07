@@ -16,6 +16,7 @@ from compas_model.elements import Element
 
 from compas_timber.base import MODEL_CACHE
 from compas_timber.base import clear_element_cache
+from compas_timber.base import clear_model_cache
 
 from .plate_geometry import PlateGeometry
 from .plate_geometry import RigidPlacement
@@ -330,12 +331,14 @@ class Layer(RigidPlacement, Element):
         self.plate_geometry.apply_edge_extensions()
         for sublayer in self.sublayers:
             sublayer.apply_edge_extensions()
+        clear_element_cache(self)
 
     def remove_blank_extension(self, edge_index: Optional[int] = None):
         """Remove any extension plane for the given edge index.  Propagates to all sublayers."""
         self.plate_geometry.remove_blank_extension(edge_index)
         for sublayer in self.sublayers:
             sublayer.remove_blank_extension(edge_index)
+        clear_element_cache(self)
 
     # ------------------------------------------------------------------
     # compas_model.elements.Element abstract method implementations
@@ -369,7 +372,10 @@ class Layer(RigidPlacement, Element):
 
     def compute_elementgeometry(self, include_features: bool = True):
         # NOTE: features are not applied at the layer level; panel-level features are handled by Panel only.
-        return self.plate_geometry.compute_shape()
+        shape = self.plate_geometry.compute_shape()  # applies the edge extensions to the outlines
+        # the outlines changed, so the cached boxes (blank, aabb, obb, ...) derived from them are stale
+        clear_model_cache(self)
+        return shape
 
     # ------------------------------------------------------------------
     # Static helpers

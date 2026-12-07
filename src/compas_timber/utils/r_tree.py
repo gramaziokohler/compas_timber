@@ -28,9 +28,12 @@ def find_neighboring_elements(elements, inflate_by=0.0):
     p = Property(dimension=3)
     r_tree = Index(properties=p, interleaved=True)  # interleaved => x_min, y_min, z_min, x_max, y_max, z_max
     b_boxes = []
-    for index, beam in enumerate(elements):
-        aabb = beam.compute_aabb(inflate_by)
-        bbox = (aabb.xmin, aabb.ymin, aabb.zmin, aabb.xmax, aabb.ymax, aabb.zmax)
+    # grow each box by half of `inflate_by` on every side, so boxes up to `inflate_by` apart overlap.
+    # this matches `compute_aabb(inflate_by)`, but reuses the element's cached `aabb`.
+    offset = inflate_by * 0.5
+    for index, element in enumerate(elements):
+        aabb = element.aabb
+        bbox = (aabb.xmin - offset, aabb.ymin - offset, aabb.zmin - offset, aabb.xmax + offset, aabb.ymax + offset, aabb.zmax + offset)
         b_boxes.append(bbox)
         r_tree.insert(index, bbox)
 

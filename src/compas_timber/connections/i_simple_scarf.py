@@ -191,10 +191,10 @@ class ISimpleScarf(Joint):
 
         try:
             _, main_extension_frame = self.extension_plane(self.main_beam)
-            main_extension_frame.translate(main_extension_frame.normal * self.length / 2)
+            main_extension_frame = main_extension_frame.translated(main_extension_frame.normal * self.length / 2)
 
             _, cross_extension_frame = self.extension_plane(self.cross_beam)
-            cross_extension_frame.translate(cross_extension_frame.normal * self.length / 2)
+            cross_extension_frame = cross_extension_frame.translated(cross_extension_frame.normal * self.length / 2)
 
             start_a, end_a = self.main_beam.extension_to_plane(Plane.from_frame(main_extension_frame))
             start_b, end_b = self.cross_beam.extension_to_plane(Plane.from_frame(cross_extension_frame))

@@ -668,6 +668,31 @@ class TimberModel(Model):
             self.remove_element(element)
         joint.reset_location()
 
+    def detach_joint(self, joint):
+        # type: (Joint) -> None
+        """Removes this joint object from the model and returns it without removing features or extensions from elements.
+
+        Parameters
+        ----------
+        joint : :class:`~compas_timber.connections.Joint`
+            The joint to remove.
+
+        Returns
+        -------
+        :class:`~compas_timber.connections.Joint`
+            The joint that was removed from the model.
+
+        """
+
+        self._joints.pop(str(joint.guid), None)
+        for interaction in joint.interactions:
+            element_a, element_b = interaction
+            self.remove_interaction(element_a, element_b)
+        for element in joint.generated_elements:
+            self.remove_element(element)
+        joint.reset_location()
+        return joint
+
     def remove_interaction(self, a, b, _=None):
         """Remove the interaction between two elements.
 
@@ -998,10 +1023,9 @@ class TimberModel(Model):
         for j in list(self.joints):
             elements_in_joint = [e in elements_children_first for e in j.elements]
             if all(elements_in_joint):
-                joints.append(j)
-                self.remove_joint(j)
+                joints.append(self.detach_joint(j)) #removes joint without clearing element features or extensions
             elif any(elements_in_joint):
-                self.remove_joint(j)
+                self.remove_joint(j) #removes joint and clears element features and extensions  
 
         for e in elements_children_first:
             self.remove_element(e)

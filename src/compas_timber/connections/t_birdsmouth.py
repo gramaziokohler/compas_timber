@@ -84,7 +84,7 @@ class TBirdsmouthJoint(Joint):
         plane = self.cross_beam.ref_sides[face_index]
 
         if self.mill_depth:
-            plane.translate(-plane.normal * self.mill_depth)
+            plane = plane.translated(-plane.normal * self.mill_depth)
 
         try:
             start_a, end_a = self.main_beam.extension_to_plane(plane)

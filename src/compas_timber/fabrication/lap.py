@@ -771,14 +771,14 @@ class Lap(BTLxProcessing):
             front_frame = bottom_frame.rotated(math.radians(self.lead_angle), bottom_frame.xaxis, point=bottom_frame.point)
         else:
             front_frame = beam.front_side(self.ref_side_index)
-            front_frame.translate(front_frame.normal * tol)
+            front_frame = front_frame.translated(front_frame.normal * tol)
 
         if self.machining_limits.face_limited_back:
             back_frame = front_frame.translated(-front_frame.zaxis * self.width)
             back_frame.xaxis = -back_frame.xaxis
         else:
             back_frame = beam.back_side(self.ref_side_index)
-            back_frame.translate(back_frame.normal * tol)
+            back_frame = back_frame.translated(back_frame.normal * tol)
 
         frames = [start_frame, end_frame, top_frame, bottom_frame, front_frame, back_frame]
         return [Plane.from_frame(frame) for frame in frames]

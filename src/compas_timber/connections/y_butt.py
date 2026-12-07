@@ -139,7 +139,7 @@ class YButtJoint(Joint):
             try:
                 cutting_plane = beam.ref_sides[self.cross_beam_ref_side_index(beam)]
                 if self.mill_depth:
-                    cutting_plane.translate(-cutting_plane.normal * self.mill_depth)
+                    cutting_plane = cutting_plane.translated(-cutting_plane.normal * self.mill_depth)
                 extensions.append(self.main_beam.extension_to_plane(cutting_plane))
             except AttributeError as ae:
                 raise BeamJoiningError(beams=self.elements, joint=self, debug_info=str(ae), debug_geometries=[cutting_plane])

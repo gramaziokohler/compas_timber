@@ -496,7 +496,7 @@ class Slot(BTLxProcessing):
             else:
 
                 if self.orientation == OrientationType.START:
-                    start_frame = beam.ref_sides[4]
+                    start_frame = beam.ref_sides[4].copy()
                     start_frame.point = beam.centerline.start
                 else:
                     start_frame = slot_frame.copy()
@@ -505,7 +505,7 @@ class Slot(BTLxProcessing):
                     start_frame.point = p3
                     start_frame.rotate(math.radians(self.angle_opp_point), axis=slot_frame.zaxis, point=p3)
         else:
-            start_frame = beam.ref_sides[4]
+            start_frame = beam.ref_sides[4].copy()
             start_frame.point = beam.centerline.start
         return start_frame
 
@@ -528,7 +528,7 @@ class Slot(BTLxProcessing):
                     end_frame.point = p3
                     end_frame.rotate(math.radians(self.angle_opp_point), axis=slot_frame.zaxis, point=p3)
                 else:
-                    end_frame = beam.ref_sides[5]
+                    end_frame = beam.ref_sides[5].copy()
                     end_frame.point = beam.centerline.end
         else:
             end_frame = beam.ref_sides[5]

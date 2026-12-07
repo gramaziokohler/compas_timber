@@ -15,6 +15,7 @@ from compas_brep import Brep  # noqa: F401
 
 from compas_timber.base import TimberElement
 from compas_timber.base import clear_element_cache
+from compas_timber.base import clear_model_cache
 from compas_timber.errors import FeatureApplicationError
 from compas_timber.fabrication import FreeContour
 from compas_timber.utils import get_plate_geometry_outlines_from_brep
@@ -178,10 +179,12 @@ class Plate(RigidPlacement, TimberElement):
     def apply_edge_extensions(self) -> None:
         """adjusts segments of the outlines to lay on the edge planes created by plate joints."""
         self.plate_geometry.apply_edge_extensions()
+        clear_element_cache(self)
 
     def remove_blank_extension(self, edge_index: Optional[int] = None):
         """Removes any extension plane for the given edge index."""
         self.plate_geometry.remove_blank_extension(edge_index)
+        clear_element_cache(self)
 
     @property
     def features(self):
@@ -268,7 +271,9 @@ class Plate(RigidPlacement, TimberElement):
         """
 
         # TODO: consider if Brep.from_curves(curves) is faster/better
-        plate_geo = self.plate_geometry.compute_shape()
+        plate_geo = self.plate_geometry.compute_shape()  # applies the edge extensions to the outlines
+        # the outlines changed, so the cached boxes (blank, aabb, obb, ...) derived from them are stale
+        clear_model_cache(self)
         if include_features:
             for feature in self._features:
                 try:

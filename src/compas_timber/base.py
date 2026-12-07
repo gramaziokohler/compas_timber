@@ -83,7 +83,7 @@ class TimberElement(Element, abc.ABC):
 
     """
 
-    MODEL_CACHE = MODEL_CACHE + ("_blank", "_ref_frame", "_geometry")
+    MODEL_CACHE = MODEL_CACHE + ("_blank", "_ref_frame", "_ref_sides", "_frame", "_geometry")
 
     @property
     def __data__(self):
@@ -109,6 +109,8 @@ class TimberElement(Element, abc.ABC):
         self.height = height
         self._blank = None
         self._ref_frame = None
+        self._ref_sides = None
+        self._frame = None
         self.debug_info = []
 
     @property
@@ -139,6 +141,17 @@ class TimberElement(Element, abc.ABC):
         # `Element.transform()` goes through here too
         self._transformation = transformation
         clear_element_cache(self)
+
+    @property
+    def frame(self):
+        # type: () -> Frame
+        """The coordinate system of this element in model space.
+
+        Cached; the returned frame is shared, so do not modify it in place.
+        """
+        if self._frame is None:
+            self._frame = Frame.from_transformation(self.modeltransformation)
+        return self._frame
 
     @property
     def geometry(self):
@@ -261,20 +274,28 @@ class TimberElement(Element, abc.ABC):
     def ref_sides(self):
         # type: () -> tuple[Frame, Frame, Frame, Frame, Frame, Frame]
         # See: https://design2machine.com/btlx/BTLx_2_2_0.pdf
-        rs1_point = self.ref_frame.point
-        rs2_point = rs1_point + self.ref_frame.yaxis * self.height
-        rs3_point = rs1_point + self.ref_frame.yaxis * self.height + self.ref_frame.zaxis * self.width
-        rs4_point = rs1_point + self.ref_frame.zaxis * self.width
-        rs5_point = rs1_point
-        rs6_point = rs1_point + self.ref_frame.xaxis * self.blank_length + self.ref_frame.yaxis * self.height
-        return (
-            Frame(rs1_point, self.ref_frame.xaxis, self.ref_frame.zaxis, name="RS_1"),
-            Frame(rs2_point, self.ref_frame.xaxis, -self.ref_frame.yaxis, name="RS_2"),
-            Frame(rs3_point, self.ref_frame.xaxis, -self.ref_frame.zaxis, name="RS_3"),
-            Frame(rs4_point, self.ref_frame.xaxis, self.ref_frame.yaxis, name="RS_4"),
-            Frame(rs5_point, self.ref_frame.zaxis, self.ref_frame.yaxis, name="RS_5"),
-            Frame(rs6_point, self.ref_frame.zaxis, -self.ref_frame.yaxis, name="RS_6"),
-        )
+        """The six reference side frames of the element according to the BTLx standard, in model space.
+
+        Cached; the returned frames are shared, so do not modify them in place
+        (use e.g. ``translated()`` instead of ``translate()``, or ``copy()`` them first).
+        """
+        if self._ref_sides is None:
+            ref_frame = self.ref_frame
+            rs1_point = ref_frame.point
+            rs2_point = rs1_point + ref_frame.yaxis * self.height
+            rs3_point = rs1_point + ref_frame.yaxis * self.height + ref_frame.zaxis * self.width
+            rs4_point = rs1_point + ref_frame.zaxis * self.width
+            rs5_point = rs1_point
+            rs6_point = rs1_point + ref_frame.xaxis * self.blank_length + ref_frame.yaxis * self.height
+            self._ref_sides = (
+                Frame(rs1_point, ref_frame.xaxis, ref_frame.zaxis, name="RS_1"),
+                Frame(rs2_point, ref_frame.xaxis, -ref_frame.yaxis, name="RS_2"),
+                Frame(rs3_point, ref_frame.xaxis, -ref_frame.zaxis, name="RS_3"),
+                Frame(rs4_point, ref_frame.xaxis, ref_frame.yaxis, name="RS_4"),
+                Frame(rs5_point, ref_frame.zaxis, ref_frame.yaxis, name="RS_5"),
+                Frame(rs6_point, ref_frame.zaxis, -ref_frame.yaxis, name="RS_6"),
+            )
+        return self._ref_sides
 
     @property
     def ref_edges(self):

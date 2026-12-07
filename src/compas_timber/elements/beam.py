@@ -74,6 +74,8 @@ class Beam(TimberElement):
 
     """
 
+    MODEL_CACHE = TimberElement.MODEL_CACHE + ("_centerline",)
+
     @property
     def __data__(self):
         data = super(Beam, self).__data__
@@ -87,6 +89,7 @@ class Beam(TimberElement):
         self._blank_extensions = {}
         self.debug_info = []
         self._blank = None
+        self._centerline = None
 
     def __repr__(self):
         # type: () -> str
@@ -136,10 +139,15 @@ class Beam(TimberElement):
 
     @property
     def centerline(self):
-        """The centerline of the beam in model space."""
+        """The centerline of the beam in model space.
+
+        Cached; the returned line is shared, so do not modify it in place.
+        """
         # type: () -> Line
-        line = Line.from_point_direction_length(Point(0, 0, 0), Vector.Xaxis(), self.length)
-        return line.transformed(self.modeltransformation)
+        if self._centerline is None:
+            line = Line.from_point_direction_length(Point(0, 0, 0), Vector.Xaxis(), self.length)
+            self._centerline = line.transformed(self.modeltransformation)
+        return self._centerline
 
     # ==========================================================================
     # Implementations of abstract methods
