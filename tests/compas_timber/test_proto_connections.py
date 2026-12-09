@@ -14,6 +14,7 @@ from compas_pb import pb_load_bts
 from compas_timber.connections import CutPlaneSpec
 from compas_timber.connections import JointCandidate
 from compas_timber.connections import JointTopology
+from compas_timber.connections import KMiterJoint
 from compas_timber.connections import LButtJoint
 from compas_timber.connections import LMiterJoint
 from compas_timber.connections import TButtJoint
@@ -83,6 +84,25 @@ def test_x_lap_joint_roundtrip():
     joint = XLapJoint.create(model, a, b)
     other = assert_lossless(joint)
     assert other.flip_lap_side == joint.flip_lap_side
+
+
+def _model_with_k_beams():
+    model = TimberModel()
+    cross = Beam.from_centerline(Line(Point(0, 0, 0), Point(500, 0, 0)), width=20.0, height=30.0)
+    a = Beam.from_centerline(Line(Point(250, 0, 0), Point(150, 0, 200)), width=20.0, height=30.0)
+    b = Beam.from_centerline(Line(Point(270, 0, 0), Point(350, 0, 200)), width=20.0, height=30.0)
+    for beam in (cross, a, b):
+        model.add_element(beam)
+    return model, cross, a, b
+
+
+def test_k_miter_joint_roundtrip():
+    model, cross, a, b = _model_with_k_beams()
+    joint = KMiterJoint.create(model, cross, a, b, mill_depth=10.0, force_pocket=True)
+    other = assert_lossless(joint)
+    assert list(other.element_guids) == list(joint.element_guids)
+    assert other.mill_depth == 10.0
+    assert other.force_pocket is True
 
 
 def test_joint_topology_and_location_roundtrip():
