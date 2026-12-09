@@ -157,7 +157,7 @@ nav:
       - panel_features: api/compas_timber.panel_features.md
   - Developer Guide:
       - Class Diagrams: contribution/class_diagrams.md
-      - Code Map: contribution/codemap.md
+      - Codemap: contribution/codemap.md
       - BTLx Contribution: contribution/BTLx_contribution_guide.md
       - Joints Contribution: contribution/joints_contribution_guide.md
   - Citing: citing.md
