@@ -351,6 +351,24 @@ message SimpleScarfData {
   optional double drill_hole_diam_2 = 17;
 }
 
+message ChamferData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional int32 ref_side_index = 3;
+  optional int32 priority = 4;
+  optional int32 process_id = 5;
+  optional double start_x = 10;
+  optional bool start_limited = 11;
+  optional bool end_limited = 12;
+  optional double length = 13;
+  optional double depth = 14;
+  optional bool chamfer_edge_12 = 15;
+  optional bool chamfer_edge_23 = 16;
+  optional bool chamfer_edge_34 = 17;
+  optional bool chamfer_edge_41 = 18;
+  optional string chamfer_exit = 19;
+}
+
 message TextData {
   GuidRef guid = 1;
   optional string name = 2;
@@ -418,5 +436,6 @@ message BTLxProcessingData {
     SimpleScarfData simple_scarf = 16;
     TextData text = 17;
     FreeContourData free_contour = 18;
+    ChamferData chamfer = 19;
   }
 }

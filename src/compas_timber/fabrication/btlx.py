@@ -806,8 +806,9 @@ class BTLxProcessing(Data, ABC):
 
     Attributes
     ----------
-    ref_side_index : int
-        The reference side, zero-based, index of the element to be cut. 0-5 correspond to RS1-RS6. Defaults to 0 (RS1).
+    ref_side_index : int or None
+        The reference side, zero-based, index of the element to be cut. 0-5 correspond to RS1-RS6.
+        Falls back to 0 (RS1) when not given. None if and only if the processing has no reference side (see ``HAS_REFERENCE_PLANE``).
     priority : int
         The priority of the process.
     process_id : int
@@ -824,6 +825,10 @@ class BTLxProcessing(Data, ABC):
         Mapping of BTLx XML attribute names to Python attribute names.
     HEADER_ATTRIBUTE_MAP : dict
         Mapping of BTLx XML header attribute names (in XML attributes) to Python parameter names with converters.
+    HAS_REFERENCE_PLANE : bool
+        Whether the processing is placed on a reference side (BTLx ``ProcessingType``) and is written with a ``ReferencePlaneID``.
+        False for processings that extend ``ProcessingBaseType`` in the BTLx schema and are placed in the part's own
+        coordinate system (e.g. :class:`~compas_timber.fabrication.Chamfer`): their ``ref_side_index`` is always None.
     is_joinery : bool
         If True, the process is a result of joinery process.
     params : :class:`~compas_timber.fabrication.BTLxProcessingParams`
@@ -843,6 +848,8 @@ class BTLxProcessing(Data, ABC):
         "Process": ("process", bool),
     }
 
+    HAS_REFERENCE_PLANE = True
+
     @property
     def __data__(self):
         return {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
@@ -852,7 +859,7 @@ class BTLxProcessing(Data, ABC):
         self._ref_side_index = None
         self._priority = priority
         self._process_id = process_id
-        self.ref_side_index = ref_side_index or 0
+        self.ref_side_index = ref_side_index
         self.subprocessings = None
         self._is_joinery = is_joinery
         self._name = name
@@ -879,6 +886,13 @@ class BTLxProcessing(Data, ABC):
 
     @ref_side_index.setter
     def ref_side_index(self, value):
+        if not self.HAS_REFERENCE_PLANE:
+            if value is not None:
+                raise ValueError("{} has no reference side, ref_side_index must be None.".format(type(self).__name__))
+            self._ref_side_index = None
+            return
+        if value is None:
+            value = 0  # fallback: RS1
         value_ = int(value)
         if value_ < 0 or value_ > 5:
             raise ValueError("Reference side index must be between 0 and 5, inclusive.")
@@ -986,7 +1000,8 @@ class BTLxProcessingParams(object):
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
         result["ProcessID"] = str(self._instance.process_id)
-        result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
+        if self._instance.HAS_REFERENCE_PLANE:
+            result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
 
         # Add optional header attributes if set
         if self._instance.tool_id is not None:
@@ -1257,6 +1272,24 @@ class AlignmentType(object):
     LEFT = "left"
     RIGHT = "right"
     CENTER = "center"
+
+
+class ChamferExitType(object):
+    """Enum for the shape of a chamfer's exit at a limited end.
+
+    Attributes
+    ----------
+    ORTHOGONAL : literal("orthogonal")
+        The chamfer ends with a face perpendicular to the element's length axis.
+    ANGULAR : literal("angular")
+        The chamfer runs out along a 45 degree slope.
+    ROUND : literal("round")
+        The chamfer runs out along an arc.
+    """
+
+    ORTHOGONAL = "orthogonal"
+    ANGULAR = "angular"
+    ROUND = "round"
 
 
 class Contour(Data):
