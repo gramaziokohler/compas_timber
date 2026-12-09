@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
 
 ### Added
+* Added `version` field to the JSON serialization of `TimberModel`, stamped with the `compas_timber` version that wrote it.
 * Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
 * Added `FastenerAnchor`, `FastenerAnchors` and `AnchorKind`, which a joint publishes through its `fastener_anchors` property to say where a fastener may attach. `TButtJoint` and `BallNodeJoint` publish anchors.
 * Added fastener types `RectangularPlate` / `PlateHole` with `PlateFastenerSystem`, `Screw` with `ScrewFastenerSystem`, `Dowel` with `DowelFastenerSystem`, `BallNodeCore` / `BallNodeRod` / `BallNodePlate` with `BallNodeFastenerSystem` and `BallNodeFastenerParameters`, and `GeometryPart` for arbitrary geometry.
@@ -217,6 +218,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 * Added `ILapJoint` class for continuous parallel beam lap joint connections.
 * Added test coverage for `ILapJoint`.
+
 
 ### Changed
 

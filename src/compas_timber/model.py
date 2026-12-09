@@ -12,6 +12,7 @@ from compas.tolerance import TOL
 from compas_model.elements import Element
 from compas_model.models import Model
 
+import compas_timber
 from compas_timber.base import clear_model_cache
 from compas_timber.connections import ConnectionSolver
 from compas_timber.connections import Joint
@@ -69,6 +70,12 @@ class TimberModel(Model):
 
     _TIMBER_GRAPH_EDGE_ATTRIBUTES = {"joints": None, "candidates": None, "structural_segments": None, "structural_surface_lines": None}
     _TIMBER_GRAPH_NODE_ATTRIBUTES = {"structural_segments": None, "structural_surfaces": None}
+
+    def __jsondump__(self, minimal=False):
+        state = super().__jsondump__(minimal=minimal)
+        # metadata, not model data: sits next to "dtype" so it doesn't pollute __data__
+        state["version"] = compas_timber.__version__
+        return state
 
     @property
     def __data__(self):
