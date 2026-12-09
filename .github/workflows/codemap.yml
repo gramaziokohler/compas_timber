@@ -15,6 +15,8 @@ permissions:
 jobs:
   codemap:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,3 +29,13 @@ jobs:
         with:
           name: codemap
           path: codemap/
+      # Published to https://gramaziokohler.github.io/compas_timber/codemap/
+      # into a subfolder of gh-pages; keep_files leaves the mike-deployed docs untouched.
+      - uses: peaceiris/actions-gh-pages@v4
+        if: github.event_name != 'pull_request'
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: codemap
+          destination_dir: codemap
+          keep_files: true
