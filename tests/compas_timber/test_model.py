@@ -1,3 +1,5 @@
+import json
+
 import pytest
 from pytest import raises
 
@@ -20,12 +22,22 @@ from compas.geometry import Line
 from compas_timber.elements import Beam
 from compas_timber.elements import Panel
 from compas_timber.elements import Plate
+import compas_timber
 from compas_timber.model import TimberModel
 
 
 def test_create():
     model = TimberModel()
     assert model
+
+
+def test_json_dump_stamps_version_as_metadata():
+    model = TimberModel()
+    dumped = json.loads(json_dumps(model))
+
+    assert dumped["version"] == compas_timber.__version__
+    assert "version" not in dumped["data"]
+    assert isinstance(json_loads(json_dumps(model)), TimberModel)
 
 
 def test_add_element():
