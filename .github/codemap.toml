@@ -1,0 +1,10 @@
+title = "compas_timber"
+rooms = 20
+
+include = ["*.py"]
+exclude = ["docs/*", "tests/*", "*/tests/*", "*/test_*.py", "examples/*", "scripts/*", "dist/*", "*/build/*"]
+generated = []
+
+[index]
+python = ["."]
+setup = ["uv sync"]
