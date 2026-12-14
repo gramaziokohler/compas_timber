@@ -31,7 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
 * Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
 * Added `ProcessingGroup`, the BTLx processing which groups other processings under a name. The `BTLxWriter` wraps its subprocessings in a `<Processings>` element, as the schema requires.
-* Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name and its subprocessings, whichever class wrote it.
+* Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name, its subprocessings and its user attributes, whichever class wrote it.
+* Added user attributes to `BTLxProcessing`: `add_user_attribute()`, `add_user_attributes()` and `user_attributes`, written to BTLx as its `UserAttributes` and read back by the `BTLxReader`. They are information only, never parameters of the processing.
 
 ### Changed
 * Fixed `BTLxWriter` ignoring a processing's `name`: if one is given, it is now written as the `Name` attribute, so processings can be told apart in a BTLx file.

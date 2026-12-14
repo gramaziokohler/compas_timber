@@ -323,6 +323,10 @@ class BTLxWriter(object):
             processing_params.header_attributes,
         )
 
+        # first, as the schema requires
+        if processing.user_attributes:
+            processing_element.append(self._create_user_attributes(processing.user_attributes))
+
         for key, value in params_dict.items():
             if isinstance(value, dict):
                 # childless element:
@@ -348,6 +352,27 @@ class BTLxWriter(object):
             for subprocessing in subprocessings:
                 subprocessings_element.append(self._create_processing(subprocessing))
         return processing_element
+
+    @staticmethod
+    def _create_user_attributes(user_attributes):
+        """Creates a ``UserAttributes`` element.
+
+        Parameters
+        ----------
+        user_attributes : list(tuple(str, str | int | float))
+            The user attributes, as ``(name, value)`` pairs.
+
+        Returns
+        -------
+        :class:`~xml.etree.ElementTree.Element`
+            The user attributes element.
+
+        """
+        element = ET.Element("UserAttributes")
+        for name, value in user_attributes:
+            attribute_type = BTLxProcessing.USER_ATTRIBUTE_TYPES[type(value)]
+            ET.SubElement(element, "UserAttribute", OrderedDict([("Name", name), ("Value", str(value)), ("Type", attribute_type)]))
+        return element
 
     def _element_from_complex_param(self, param):
         serializer = self.SERIALIZERS.get(type(param).__name__, None)
@@ -847,8 +872,13 @@ class BTLxProcessing(Data, ABC):
         If True, the process is a result of joinery process.
     params : :class:`~compas_timber.fabrication.BTLxProcessingParams`
         The BTLx processing parameters for serialization.
+    user_attributes : list(tuple(str, str | int | float))
+        The user attributes of the processing, written to BTLx as its ``UserAttributes``. See :meth:`add_user_attribute`.
 
     """
+
+    # BTLx type of a user attribute's value, by its Python type
+    USER_ATTRIBUTE_TYPES = {str: "string", int: "integer", float: "real"}
 
     # Header attributes mapping: BTLx XML attribute name -> (python_param_name, type_or_converter)
     HEADER_ATTRIBUTE_MAP = {
@@ -864,10 +894,28 @@ class BTLxProcessing(Data, ABC):
 
     @property
     def __data__(self):
-        return {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        if self._user_attributes:
+            data["user_attributes"] = list(self._user_attributes)
+        return data
 
-    def __init__(self, ref_side_index=None, priority=0, process_id=0, tool_id=None, counter_sink=None, tool_position=None, name=None, process=None, is_joinery=True):
+    def __init__(
+        self,
+        ref_side_index=None,
+        priority=0,
+        process_id=0,
+        tool_id=None,
+        counter_sink=None,
+        tool_position=None,
+        name=None,
+        process=None,
+        is_joinery=True,
+        user_attributes=None,
+    ):
         super(BTLxProcessing, self).__init__()
+        self._user_attributes = []
+        for attribute_name, value in user_attributes or []:
+            self.add_user_attribute(attribute_name, value)
         self._ref_side_index = None
         self._priority = priority
         self._process_id = process_id
@@ -955,6 +1003,73 @@ class BTLxProcessing(Data, ABC):
     def params(self):
         return BTLxProcessingParams(self)
 
+    @property
+    def user_attributes(self) -> list[tuple[str, str | int | float]]:
+        """The user attributes of this processing, as ``(name, value)`` pairs, in the order they were added with
+        :meth:`add_user_attribute` and are written to BTLx.
+
+        User attributes are information only: they are never used as the parameters of the processing.
+        The :class:`~compas_timber.btlx.BTLxReader` reads them back and adds them to the processing it reads.
+
+        """
+        return list(self._user_attributes)
+
+    def add_user_attribute(self, name: str, value: str | int | float) -> None:
+        """Add a user attribute, written to BTLx in the processing's ``UserAttributes``.
+
+        Parameters
+        ----------
+        name : str
+            The name of the attribute.
+        value : str or int or float
+            The value of the attribute. Its type gives the BTLx type of the attribute: string, integer or real.
+            It is written as it is: a length is not scaled to the units of the BTLx file.
+
+        Raises
+        ------
+        ValueError
+            If the value is neither a str, an int nor a float.
+
+        Examples
+        --------
+        >>> from compas_timber.fabrication import JackRafterCut
+        >>> cut = JackRafterCut(start_x=100.0)
+        >>> cut.add_user_attribute("Count", 2)
+        >>> cut.add_user_attribute("Ratio", 0.5)
+        >>> cut.user_attributes
+        [('Count', 2), ('Ratio', 0.5)]
+
+        """
+        if type(value) not in self.USER_ATTRIBUTE_TYPES:
+            raise ValueError("The value of a user attribute must be a str, an int or a float. Got: {}".format(type(value)))
+        self._user_attributes.append((name, value))
+
+    def add_user_attributes(self, user_attributes: list[tuple[str, str | int | float]]) -> None:
+        """Add user attributes, written to BTLx in the processing's ``UserAttributes``.
+
+        Parameters
+        ----------
+        user_attributes : list(tuple(str, str | int | float))
+            The attributes, as ``(name, value)`` pairs, e.g. the :attr:`user_attributes` of another processing.
+            See :meth:`add_user_attribute`.
+
+        Raises
+        ------
+        ValueError
+            If a value is neither a str, an int nor a float.
+
+        Examples
+        --------
+        >>> from compas_timber.fabrication import JackRafterCut
+        >>> cut = JackRafterCut(start_x=100.0)
+        >>> cut.add_user_attributes([("Count", 2), ("Ratio", 0.5)])
+        >>> cut.user_attributes
+        [('Count', 2), ('Ratio', 0.5)]
+
+        """
+        for name, value in user_attributes:
+            self.add_user_attribute(name, value)
+
     def scaled(self, factor):
         """Returns a new instance of the processing with the parameters scaled by a given factor.
 
@@ -1001,13 +1116,14 @@ class ProcessingGroup(BTLxProcessing):
     Notes
     -----
     A group is read back from BTLx by the :class:`~compas_timber.btlx.BTLxReader` as a ``ProcessingGroup`` with its name,
-    and its subprocessings, whichever class wrote it.
+    its subprocessings and its user attributes, whichever class wrote it.
 
     **Subclassing.** A named kind of group:
 
     * set ``GROUP_NAME``;
     * add an alternative constructor which makes its subprocessings from its arguments and the element, as other
-      processings make their parameters (e.g. :meth:`~compas_timber.fabrication.JackRafterCut.from_plane_and_beam`).
+      processings make their parameters (e.g. :meth:`~compas_timber.fabrication.JackRafterCut.from_plane_and_beam`);
+    * optionally add its arguments as user attributes, to show them in BTLx as information.
 
     It stores only its subprocessings, and is read back from BTLx as a plain ``ProcessingGroup`` of them.
 
@@ -1018,8 +1134,9 @@ class ProcessingGroup(BTLxProcessing):
     >>> from compas_timber.fabrication import ProcessingGroup
     >>> cuts = [JackRafterCut(OrientationType.START, start_x=100.0, ref_side_index=index) for index in range(2)]
     >>> group = ProcessingGroup(name="Notch", subprocessings=cuts)
-    >>> group.name, len(group.subprocessings)
-    ('Notch', 2)
+    >>> group.add_user_attribute("Note", "check on site")
+    >>> group.name, len(group.subprocessings), group.user_attributes
+    ('Notch', 2, [('Note', 'check on site')])
 
     """
 

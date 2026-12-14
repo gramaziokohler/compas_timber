@@ -575,6 +575,9 @@ classDiagram
          +counter_sink : bool
          +tool_position : AlignmentType
          +params : BTLxProcessingParams
+         +user_attributes : list
+         +add_user_attribute(name, value)
+         +add_user_attributes(user_attributes)
          +scaled(factor)
       }
 

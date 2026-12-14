@@ -190,6 +190,7 @@ from compas_timber.fabrication import ProcessingGroup
 
 cuts = [JackRafterCut.from_plane_and_beam(plane, beam) for plane in planes]
 group = ProcessingGroup(name="Notch", subprocessings=cuts)
+group.add_user_attribute("Note", "check on site")  # optional, information only
 beam.add_feature(group)
 ```
 
@@ -197,7 +198,7 @@ The group's geometry is the result of its subprocessings, applied in their order
 
 ### A named kind of group
 
-For a reusable group, subclass `ProcessingGroup`, set its `GROUP_NAME` and add an alternative constructor which makes the subprocessings from its arguments and the element, as other processings compute their parameters (e.g. `JackRafterCut.from_plane_and_beam`). The group stores only the result, its subprocessings.
+For a reusable group, subclass `ProcessingGroup`, set its `GROUP_NAME` and add an alternative constructor which makes the subprocessings from its arguments and the element, as other processings compute their parameters (e.g. `JackRafterCut.from_plane_and_beam`). The group stores only the result, its subprocessings. Its arguments have no meaning for the subprocessings in BTLx: add them as user attributes to show them, as information.
 
 ```python
 from compas_timber.fabrication import ProcessingGroup
@@ -210,13 +211,19 @@ class NewGroup(ProcessingGroup):
     def from_arg_and_beam(cls, arg_a, beam, **kwargs):
         # raise ValueError if the subprocessings cannot be made
         subprocessings = [...]  # standard processings, made from arg_a and the beam
-        return cls(subprocessings=subprocessings, **kwargs)
+        group = cls(subprocessings=subprocessings, **kwargs)
+        group.add_user_attribute("ArgA", arg_a)  # optional, information only
+        return group
 ```
 
 The subprocessings are made from the element as it is when the group is made: make it after `process_joinery()`, so that the extensions of the joints are included.
 
 !!! important
-    A group subclass keeps `PROCESSING_NAME = "ProcessingGroup"`: it is written as a `<ProcessingGroup>`. The `BTLxReader` reads each element as the class which declares its `PROCESSING_NAME`, so any group, whichever class wrote it, is read back as a `ProcessingGroup` with its name and its subprocessings.
+    A group subclass keeps `PROCESSING_NAME = "ProcessingGroup"`: it is written as a `<ProcessingGroup>`. The `BTLxReader` reads each element as the class which declares its `PROCESSING_NAME`, so any group, whichever class wrote it, is read back as a `ProcessingGroup` with its name, its subprocessings and its user attributes.
+
+### User attributes
+
+Every processing can carry user attributes (`add_user_attribute(name, value)`, or several with `add_user_attributes([(name, value), ...])`), written to BTLx as its `UserAttributes`. They are information only: never parameters of the processing, and written as they are (a length is not scaled to the units of the file). They are serialized with the processing.
 
 See also:
 

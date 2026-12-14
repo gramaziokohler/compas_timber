@@ -40,7 +40,7 @@ class BTLxReader(object):
 
     Each processing element is read as the class which declares its name as ``PROCESSING_NAME``. A subclass which only
     inherits the name is never read: e.g. every ``ProcessingGroup``, whichever class wrote it, is read as a
-    :class:`~compas_timber.fabrication.ProcessingGroup` with its name and its subprocessings.
+    :class:`~compas_timber.fabrication.ProcessingGroup` with its name, its subprocessings and its user attributes.
     A subclass which declares the same name again is read instead of the class it derives from.
 
     .. note::
@@ -249,9 +249,14 @@ class BTLxReader(object):
                 warn("BTLx: unknown header attribute '{}' for processing type '{}'.".format(xml_attr_name, processing_name), UserWarning, stacklevel=2)
 
         # Parse child elements using processing's ATTRIBUTE_MAP
+        user_attributes = []
         for child in processing_elem:
             child_name = child.tag.split("}")[-1]  # Remove namespace
-            if child_name == "Processings":
+            if child_name == "UserAttributes":
+                # information only: added to the processing once it is made, never used as its parameters
+                user_attributes = [self._parse_user_attribute(attribute, processing_name) for attribute in child]
+
+            elif child_name == "Processings":
                 # the subprocessings of a group, each read as any other processing
                 kwargs["subprocessings"] = [self._parse_processing(nested) for nested in child]
 
@@ -286,9 +291,30 @@ class BTLxReader(object):
 
         # Create processing instance
         try:
-            return processing_class(**kwargs)
+            processing = processing_class(**kwargs)
         except Exception as e:
             raise BTLxParsingError("Failed to instantiate {}: {}".format(processing_name, e), processing_type=processing_name)
+
+        for name, value in user_attributes:
+            processing.add_user_attribute(name, value)
+        return processing
+
+    @staticmethod
+    def _parse_user_attribute(element, processing_name):
+        """Parse a ``UserAttribute`` element into a ``(name, value)`` pair, its value converted by its BTLx type.
+
+        Raises
+        ------
+        :class:`~compas_timber.errors.BTLxParsingError`
+            If the attribute has no name or value, has an unknown type, or its value is not of its type.
+
+        """
+        converters = {"string": str, "integer": int, "real": float}
+        try:
+            return element.attrib["Name"], converters[element.attrib.get("Type", "string")](element.attrib["Value"])
+        except (KeyError, ValueError) as e:
+            message = "Invalid user attribute {}: {!r}".format(dict(element.attrib), e)
+            raise BTLxParsingError(message, processing_type=processing_name) from e
 
     @staticmethod
     def _convert_value(value, type_info):
