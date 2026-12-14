@@ -851,6 +851,7 @@ def test_marking_from_line_and_element():
     assert marking.angle == pytest.approx(math.degrees(math.atan2(40.0, 30.0)))
 
 
+@pytest.mark.requires_occ
 def test_sphere_splitting_the_element_keeps_the_largest_piece():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     beam.add_feature(Sphere(start_x=100.0, start_y=50.0, start_depth=60.0, length=50.0, radius=50.0, start_offset=0.0))
@@ -861,6 +862,7 @@ def test_sphere_splitting_the_element_keeps_the_largest_piece():
     assert geometry.volume > 0.8 * 1000.0 * 100.0 * 200.0
 
 
+@pytest.mark.requires_occ
 def test_failure_to_generate_a_volume_is_reported_on_the_element(mocker):
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     processing = Sphere(start_x=100.0)

@@ -201,6 +201,7 @@ def segment_area(length, camber):
     return radius**2 * (angle - math.sin(angle)) / 2.0
 
 
+@pytest.mark.requires_occ
 def test_round_arch_concave():
     beam, geometry, area = cut(RoundArch(start_x=500.0, length=400.0, camber=30.0))
     assert area == pytest.approx(segment_area(400.0, 30.0))
@@ -209,6 +210,7 @@ def test_round_arch_concave():
     assert removed_depth(beam, geometry, 2, 500.0) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_round_arch_convex_angular_premill_is_normal_to_the_arc():
     beam, geometry, area = cut(RoundArch(start_x=500.0, length=400.0, camber=30.0, arc_shape="convex"))
     slope = math.tan(2.0 * math.atan(2.0 * 30.0 / 400.0))
@@ -219,11 +221,13 @@ def test_round_arch_convex_angular_premill_is_normal_to_the_arc():
     assert removed_depth(beam, geometry, 0, 280.0) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_round_arch_convex_round_premill_is_a_wall():
     _, _, area = cut(RoundArch(start_x=500.0, length=400.0, camber=30.0, arc_shape="convex", premill="round"))
     assert area == pytest.approx(400.0 * 30.0 - segment_area(400.0, 30.0))
 
 
+@pytest.mark.requires_occ
 def test_round_arch_on_another_side():
     beam, geometry, area = cut(RoundArch(start_x=300.0, length=100.0, camber=20.0, ref_side_index=1))
     assert area == pytest.approx(segment_area(100.0, 20.0))
@@ -231,11 +235,13 @@ def test_round_arch_on_another_side():
     assert removed_depth(beam, geometry, 3, 300.0) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_round_arch_without_camber_leaves_the_beam():
     _, _, area = cut(RoundArch(start_x=300.0, length=100.0, camber=0.0))
     assert area == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation,start_x", [("start", 100.0), ("end", 900.0)])
 def test_profile_cambered_reaches_the_depths(orientation, start_x):
     # with equal start and end the curve is odd around its middle, which puts the extrema at 1/2 -+ sqrt(3)/6 of the length
@@ -256,6 +262,7 @@ def test_profile_cambered_reaches_the_depths(orientation, start_x):
     assert removed_depth(beam, geometry, 0, x(length + 100.0)) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_profile_cambered_round_premill_is_a_wall():
     processing = ProfileCambered(start_x=100.0, length=300.0, start_depth=40.0, max_depth=60.0, min_depth=20.0, end_depth=40.0, premill="round")
     beam, geometry, area = cut(processing)
@@ -263,6 +270,7 @@ def test_profile_cambered_round_premill_is_a_wall():
     assert removed_depth(beam, geometry, 0, 401.0) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_profile_cambered_asymmetric_depths():
     processing = ProfileCambered(start_x=100.0, length=300.0, start_depth=5.0, max_depth=50.0, min_depth=10.0, end_depth=45.0, premill="round")
     beam, geometry, _ = cut(processing)
@@ -273,6 +281,7 @@ def test_profile_cambered_asymmetric_depths():
     assert removed_depth(beam, geometry, 0, 399.9) == pytest.approx(45.0, abs=1.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("kwargs", [{"length": 0.0}, {"length": 100.0, "start_depth": 70.0}, {"length": 100.0, "end_depth": 5.0}, {"length": 100.0, "min_depth": 60.0}])
 def test_profile_cambered_impossible_depths_are_reported(kwargs):
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
@@ -281,6 +290,7 @@ def test_profile_cambered_impossible_depths_are_reported(kwargs):
     assert len(beam.debug_info) == 1
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation,start_x", [("start", 100.0), ("end", 900.0)])
 def test_profile_front_two_arcs_ending_on_the_reference_side(orientation, start_x):
     processing = ProfileFront(orientation=orientation, start_x=start_x, depth=20.0, radius1=50.0, radius2=20.0)
@@ -296,6 +306,7 @@ def test_profile_front_two_arcs_ending_on_the_reference_side(orientation, start_
     assert removed_depth(beam, geometry, 2, x(-50.0)) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_profile_front_start_rotation_tilts_the_radius_the_profile_continues_along():
     processing = ProfileFront(start_x=100.0, depth=20.0, start_rotation=30.0, radius1=60.0, rotation1=60.0, rotation2=0.0, radius2=0.0)
     beam, geometry, _ = cut(processing)
@@ -306,6 +317,7 @@ def test_profile_front_start_rotation_tilts_the_radius_the_profile_continues_alo
     assert removed_depth(beam, geometry, 0, 161.0) == pytest.approx(0.0, abs=1e-6)  # and continues along the radius
 
 
+@pytest.mark.requires_occ
 def test_profile_front_without_second_arc_continues_along_the_radius():
     processing = ProfileFront(start_x=100.0, depth=20.0, radius1=60.0, rotation1=120.0, radius2=0.0, rotation2=0.0)
     beam, geometry, area = cut(processing)
@@ -316,6 +328,7 @@ def test_profile_front_without_second_arc_continues_along_the_radius():
     assert area == pytest.approx(100.0 * 80.0 + 60.0 * 80.0 + 80.0**2 / math.tan(math.radians(60.0)) / 2.0 - third)
 
 
+@pytest.mark.requires_occ
 def test_profile_front_concave():
     beam, geometry, area = cut(ProfileFront(start_x=100.0, depth=20.0, arc_shape="concave", radius1=60.0, radius2=0.0, rotation2=0.0))
     assert area == pytest.approx(100.0 * HEIGHT + 60.0 * 20.0 + math.pi * 60.0**2 / 4.0)
@@ -324,6 +337,7 @@ def test_profile_front_concave():
     assert removed_depth(beam, geometry, 0, 161.0) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_profile_front_without_arcs_is_reported():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([ProfileFront(radius1=0.0, radius2=0.0)])
@@ -331,6 +345,7 @@ def test_profile_front_without_arcs_is_reported():
     assert len(beam.debug_info) == 1
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation,start_x", [("start", 100.0), ("end", 900.0)])
 def test_profile_head_quarter_arc(orientation, start_x):
     beam, geometry, area = cut(ProfileHead(orientation=orientation, start_x=start_x, arc1=ProfileArc(radius=50.0)))
@@ -346,6 +361,7 @@ def test_profile_head_quarter_arc(orientation, start_x):
     assert removed_depth(beam, geometry, 2, x(5.0)) == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_profile_head_concave_quarter_arc_bulges_into_the_material():
     beam, geometry, area = cut(ProfileHead(start_x=100.0, arc1=ProfileArc(radius=50.0, arc_shape="concave")))
     assert area == pytest.approx(100.0 * HEIGHT + 10.0 * 70.0 + 10.0 * 60.0 + 10.0 * 50.0 + math.pi * 50.0**2 / 4.0 + 10.0 * 10.0)
@@ -353,6 +369,7 @@ def test_profile_head_concave_quarter_arc_bulges_into_the_material():
     assert removed_depth(beam, geometry, 0, 160.0) == pytest.approx(60.0 - 50.0 + math.sqrt(50.0**2 - 40.0**2), abs=1e-2)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("shape,sign", [("convex", -1.0), ("concave", 1.0)])
 def test_profile_head_two_steps_with_a_segment(shape, sign):
     arc2 = ProfileArc(length=60.0, height=30.0, camber=5.0, arc_shape=shape, lap_length=4.0, lap_height=6.0, displacement=8.0)
@@ -368,6 +385,7 @@ def test_profile_head_two_steps_with_a_segment(shape, sign):
     assert area == pytest.approx(expected)
 
 
+@pytest.mark.requires_occ
 def test_profile_head_on_another_side():
     beam, geometry, area = cut(ProfileHead(start_x=100.0, arc1=ProfileArc(radius=20.0), ref_side_index=3))
     assert removed_depth(beam, geometry, 3, 105.0) == pytest.approx(40.0, abs=1e-3)

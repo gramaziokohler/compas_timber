@@ -195,6 +195,7 @@ def test_btlx_round_trip(tmp_path):
     assert [dict(feature.__data__, process_id=None) for feature in features] == [dict(processing.__data__, process_id=None) for processing in processings]
 
 
+@pytest.mark.requires_occ
 def test_half_lap_removes_a_notch_from_both_sides():
     beam, geometry, removed = _apply(LogHouseHalfLap(start_x=500.0, length=120.0, depth_ref_side=20.0, depth_opp_side=30.0))
     _assert_close(removed, 120.0 * WIDTH * 50.0)
@@ -205,6 +206,7 @@ def test_half_lap_removes_a_notch_from_both_sides():
     assert not _is_solid_at(beam, geometry, 500.0, 50.0, HEIGHT - 25.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation, lean", [(START, -1.0), (END, 1.0)])
 def test_half_lap_angle_is_measured_from_the_orientation_end(orientation, lean):
     beam, geometry, removed = _apply(LogHouseHalfLap(orientation=orientation, start_x=500.0, angle=60.0, length=120.0, depth_ref_side=20.0, depth_opp_side=0.0))
@@ -217,6 +219,7 @@ def test_half_lap_angle_is_measured_from_the_orientation_end(orientation, lean):
     assert _is_solid_at(beam, geometry, at_opp_edge + 2.0 * lean * half_length, WIDTH - 0.5, 10.0)
 
 
+@pytest.mark.requires_occ
 def test_half_lap_on_a_narrow_side():
     beam, geometry, removed = _apply(LogHouseHalfLap(start_x=500.0, length=120.0, depth_ref_side=20.0, depth_opp_side=0.0, ref_side_index=1))
     _assert_close(removed, 120.0 * HEIGHT * 20.0)
@@ -224,6 +227,7 @@ def test_half_lap_on_a_narrow_side():
     assert _is_solid_at(beam, geometry, 500.0, 50.0, 10.0, ref_side_index=3)
 
 
+@pytest.mark.requires_occ
 def test_front_trims_and_lowers_the_start():
     processing = LogHouseFront(start_x=100.0, length=120.0, start_depth=10.0, depth_ref_edge=40.0, depth_opp_edge=20.0)
     beam, geometry, removed = _apply(processing)
@@ -240,6 +244,7 @@ def test_front_trims_and_lowers_the_start():
     assert _is_solid_at(beam, geometry, 101.0, 0.5, HEIGHT - 12.0)
 
 
+@pytest.mark.requires_occ
 def test_front_trims_the_end_at_an_angle():
     processing = LogHouseFront(orientation=END, start_x=900.0, angle=60.0, length=120.0, start_depth=10.0, depth_ref_edge=40.0, depth_opp_edge=20.0, ref_side_only=True)
     beam, geometry, removed = _apply(processing)
@@ -254,10 +259,12 @@ def test_front_trims_the_end_at_an_angle():
     assert _is_solid_at(beam, geometry, 899.0, 0.5, HEIGHT - 5.0)  # ref_side_only
 
 
+@pytest.mark.requires_occ
 def test_front_without_depths_only_trims():
     assert TOL.is_close(_apply(LogHouseFront(start_x=100.0, start_depth=0.0, depth_ref_edge=0.0, depth_opp_edge=0.0))[2], 100.0 * WIDTH * HEIGHT)
 
 
+@pytest.mark.requires_occ
 def test_joint_symmetric_through_laps():
     beam, geometry, removed = _apply(LogHouseJoint(start_x=500.0))
     notches = 2.0 * 100.0 * WIDTH * 10.0
@@ -272,6 +279,7 @@ def test_joint_symmetric_through_laps():
     assert _is_solid_at(beam, geometry, 500.0, 15.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_joint_limited_laps_stop_at_their_depth():
     beam, geometry, removed = _apply(LogHouseJoint(start_x=500.0, side_laps_limited=True, depth_side_laps=120.0))
     _assert_close(removed, 2.0 * 100.0 * WIDTH * 10.0 + 2.0 * 100.0 * 10.0 * 120.0 - 2.0 * 100.0 * 10.0 * 10.0)
@@ -279,6 +287,7 @@ def test_joint_limited_laps_stop_at_their_depth():
     assert _is_solid_at(beam, geometry, 500.0, 5.0, 125.0)
 
 
+@pytest.mark.requires_occ
 def test_joint_limited_laps_without_depth_are_reported():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([LogHouseJoint(start_x=500.0, side_laps_limited=True)])
@@ -286,6 +295,7 @@ def test_joint_limited_laps_without_depth_are_reported():
     assert beam.debug_info
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "position, ref_range, opp_range",
     [
@@ -305,6 +315,7 @@ def test_joint_lap_position(position, ref_range, opp_range):
     assert _is_solid_at(beam, geometry, 551.0, 50.0, 5.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "arc, wall, outwards, y",
     [
@@ -339,6 +350,7 @@ def test_joint_arc_widens_one_wall_of_one_lap(arc, wall, outwards, y):
     assert _is_solid_at(beam, geometry, wall + outwards * 40.0, other, 20.0)
 
 
+@pytest.mark.requires_occ
 def test_hip_notch_chevron_in_a_flat_floor():
     processing = HipValleyRafterNotch(
         start_x=300.0,
@@ -365,6 +377,7 @@ def test_hip_notch_chevron_in_a_flat_floor():
     assert _is_solid_at(beam, geometry, 390.0, 50.0, 10.0)  # past the inner corner of the chevron
 
 
+@pytest.mark.requires_occ
 def test_valley_notch_opens_the_other_way():
     processing = HipValleyRafterNotch(
         start_x=300.0,
@@ -399,6 +412,7 @@ def _straight_notch_area(depth, width, inclination):
     return 0.5 * abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, points[1:] + points[:1])))
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation, start_x, rising", [(START, 300.0, 1.0), (END, 700.0, -1.0)])
 def test_notch_floor_rises_and_walls_are_perpendicular_to_it(orientation, start_x, rising):
     inclination = math.radians(20.0)
@@ -428,6 +442,7 @@ def test_notch_floor_rises_and_walls_are_perpendicular_to_it(orientation, start_
         assert _is_solid_at(beam, geometry, x, 50.0, depth) == is_solid
 
 
+@pytest.mark.requires_occ
 def test_notch_widths_apply_to_their_arm():
     kwargs = {"start_x": 300.0, "start_y": 50.0, "start_depth": 30.0, "inclination": 0.0}
     processing = HipValleyRafterNotch(
@@ -440,6 +455,7 @@ def test_notch_widths_apply_to_their_arm():
     assert _is_solid_at(beam, geometry, 440.0, WIDTH - 1.0, 10.0)
 
 
+@pytest.mark.requires_occ
 def test_notch_unlimited_width_opens_to_where_the_floor_leaves_the_part():
     _, _, removed = _apply(HipValleyRafterNotch(start_x=300.0, start_y=50.0, start_depth=30.0, angle_ref_edge=90.0, angle_opp_edge=90.0, inclination=30.0))
     inclination = math.radians(30.0)
@@ -447,6 +463,7 @@ def test_notch_unlimited_width_opens_to_where_the_floor_leaves_the_part():
     _assert_close(removed, wedge * WIDTH)
 
 
+@pytest.mark.requires_occ
 def test_notch_in_line_arms_of_different_width_keep_the_step():
     processing = HipValleyRafterNotch(
         start_x=300.0,
@@ -464,6 +481,7 @@ def test_notch_in_line_arms_of_different_width_keep_the_step():
     _assert_close(removed, (30.0 + 60.0) * 50.0 * 30.0)
 
 
+@pytest.mark.requires_occ
 def test_notch_on_the_opposite_side():
     processing = HipValleyRafterNotch(start_x=300.0, start_y=50.0, start_depth=30.0, inclination=0.0, ref_side_index=2)
     beam, geometry, _ = _apply(processing)

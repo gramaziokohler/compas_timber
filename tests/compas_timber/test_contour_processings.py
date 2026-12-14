@@ -315,19 +315,23 @@ def _children(processing):
 # geometry
 
 
+@pytest.mark.requires_occ
 def test_saw_contour_removes_inside_with_the_tool_inside():
     # counter clockwise: left of the path is the inside
     assert TOL.is_close(_volume(SawContour(Contour(Polyline(SQUARE), 200.0), tool_position="left")), BEAM_VOLUME - 100.0 * 40.0 * 200.0)
 
 
+@pytest.mark.requires_occ
 def test_saw_contour_keeps_inside_with_the_tool_outside():
     assert TOL.is_close(_volume(SawContour(Contour(Polyline(SQUARE), 200.0), tool_position="right")), 100.0 * 40.0 * 200.0)
 
 
+@pytest.mark.requires_occ
 def test_saw_contour_removes_inside_of_clockwise_contour_with_the_tool_right():
     assert TOL.is_close(_volume(SawContour(Contour(Polyline(SQUARE[::-1]), 200.0), tool_position="right")), BEAM_VOLUME - 100.0 * 40.0 * 200.0)
 
 
+@pytest.mark.requires_occ
 def test_saw_contour_reads_back_with_the_same_side():
     beam = _read(_write("MM", SawContour(Contour(Polyline(SQUARE), 200.0), tool_position="left", ref_side_index=2)))
 
@@ -338,6 +342,7 @@ def test_saw_contour_reads_back_with_the_same_side():
     assert TOL.is_close(geometry.volume, BEAM_VOLUME - 100.0 * 40.0 * 200.0)
 
 
+@pytest.mark.requires_occ
 def test_saw_contour_from_polyline_and_element():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     to_model = Transformation.from_frame(beam.ref_sides[0])
@@ -350,6 +355,7 @@ def test_saw_contour_from_polyline_and_element():
     assert TOL.is_close(_volume(saw, beam), BEAM_VOLUME - 100.0 * 40.0 * 50.0)
 
 
+@pytest.mark.requires_occ
 def test_mill_contour_from_shapes_and_element():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     to_model = Transformation.from_frame(beam.ref_sides[0])
@@ -361,6 +367,7 @@ def test_mill_contour_from_shapes_and_element():
     assert TOL.is_close(_volume(mill, beam), BEAM_VOLUME - 100.0 * 40.0 * 50.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("cls", [SawContour, MillContour])
 def test_contour_depth_is_on_the_reference_side(cls):
     processing = cls(Contour(Polyline(SQUARE), 50.0), tool_position="left", counter_sink=True)
@@ -370,6 +377,7 @@ def test_contour_depth_is_on_the_reference_side(cls):
     assert _volume_in_box(processing, [100.0, 0.0, -50.0], [200.0, 40.0, 100.0]) == pytest.approx(100.0 * 40.0 * 150.0, rel=1e-4)  # Contour adds 0.001 to the depth
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("depth", [0.0, 140.0])
 def test_contour_which_is_not_depth_bounded_goes_through(depth):
     contour = Contour(Polyline(SQUARE), depth, depth_bounded=False)
@@ -378,6 +386,7 @@ def test_contour_which_is_not_depth_bounded_goes_through(depth):
     assert contour.depth == depth
 
 
+@pytest.mark.requires_occ
 def test_contour_with_inclination_narrows_towards_the_tool_side():
     # the figure: a positive inclination tilts the cut to the side of the tool, which is the inside of this hole
     offset = 50.0 * math.tan(math.radians(10.0))
@@ -389,6 +398,7 @@ def test_contour_with_inclination_narrows_towards_the_tool_side():
     assert volume == pytest.approx(BEAM_VOLUME - frustum, rel=1e-6)
 
 
+@pytest.mark.requires_occ
 def test_contour_which_gives_no_solid_is_reported():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     beam.add_features([MillContour(Contour(Polyline(SQUARE), 200.0, inclination=[10.0]), counter_sink=True, tool_position="left")])
@@ -398,6 +408,7 @@ def test_contour_which_gives_no_solid_is_reported():
     assert len(beam.debug_info) == 1
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("cls", [SawContour, MillContour])
 def test_open_contour_is_reported(cls):
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
@@ -409,12 +420,14 @@ def test_open_contour_is_reported(cls):
     assert TOL.is_close(geometry.volume, BEAM_VOLUME)
 
 
+@pytest.mark.requires_occ
 def test_planing_area():
     area = PlaningArea(contour=_closed(), depth=5.0)
 
     assert TOL.is_close(_volume(area), BEAM_VOLUME - 100.0 * 40.0 * 5.0)
 
 
+@pytest.mark.requires_occ
 def test_planing_area_is_on_the_reference_side():
     # RS1 is the side at z = -100
     area = PlaningArea(contour=_closed(), depth=5.0)
@@ -423,6 +436,7 @@ def test_planing_area_is_on_the_reference_side():
     assert TOL.is_close(_volume_in_box(area, [100.0, -50.0, -100.0], [200.0, 0.0, -95.0]), 100.0 * 50.0 * 5.0)
 
 
+@pytest.mark.requires_occ
 def test_planing_area_ref_side_3():
     # RS3 is the side at z = 100, and its y axis points to y
     area = PlaningArea(contour=_closed(), depth=5.0, ref_side_index=2)
@@ -431,16 +445,19 @@ def test_planing_area_ref_side_3():
     assert TOL.is_close(_volume_in_box(area, [100.0, 0.0, 95.0], [200.0, 50.0, 100.0]), 100.0 * 50.0 * 5.0)
 
 
+@pytest.mark.requires_occ
 def test_planing_area_with_aperture():
     area = PlaningArea(contour=_closed(), apertures=Apertures([SimpleContour(Polyline(HOLE))]), depth=5.0)
 
     assert TOL.is_close(_volume(area), BEAM_VOLUME - (100.0 * 40.0 - 20.0 * 20.0) * 5.0)
 
 
+@pytest.mark.requires_occ
 def test_planing_area_without_depth_removes_nothing():
     assert TOL.is_close(_volume(PlaningArea(contour=_closed())), BEAM_VOLUME)
 
 
+@pytest.mark.requires_occ
 def test_planing_area_from_polyline_and_element():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     to_model = Transformation.from_frame(beam.ref_sides[1])
@@ -481,16 +498,19 @@ def test_from_polyline_and_element_off_the_sides():
         PenContour.from_polyline_and_element(Polyline([[10.0, 0.0, 0.0], [20.0, 0.0, 0.0]]), beam)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("index", range(8))
 def test_other_processings_leave_the_geometry(index):
     assert TOL.is_close(_volume(_other_processings()[index]), BEAM_VOLUME)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_flat():
     # z is measured along the normal of the reference side, so the layer is removed down from it
     assert TOL.is_close(_volume(FreeSurface(surface=_flat_patch(-20.0))), BEAM_VOLUME - 1000.0 * 100.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_is_on_the_reference_side():
     surface = FreeSurface(surface=_flat_patch(-20.0, x=(100.0, 300.0), y=(0.0, 50.0)))
 
@@ -498,6 +518,7 @@ def test_free_surface_is_on_the_reference_side():
     assert TOL.is_close(_volume_in_box(surface, [100.0, -50.0, -100.0], [300.0, 0.0, -80.0]), 200.0 * 50.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_ref_side_3():
     surface = FreeSurface(surface=_flat_patch(-20.0, x=(100.0, 300.0), y=(0.0, 50.0)), ref_side_index=2)
 
@@ -505,6 +526,7 @@ def test_free_surface_ref_side_3():
     assert TOL.is_close(_volume_in_box(surface, [100.0, 0.0, 80.0], [300.0, 50.0, 100.0]), 200.0 * 50.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_is_independent_of_the_direction_of_v():
     points = [[0.0, 100.0, -20.0], [1000.0, 100.0, -20.0], [0.0, 0.0, -20.0], [1000.0, 0.0, -20.0]]
     surface = FreeSurface(surface=NurbsPatch(points, [1.0] * 4, [0.0, 1.0], [0.0, 1.0], 1, 1, 2, 2))
@@ -512,6 +534,7 @@ def test_free_surface_is_independent_of_the_direction_of_v():
     assert TOL.is_close(_volume(surface), BEAM_VOLUME - 1000.0 * 100.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_slope():
     points = [[0.0, 0.0, 0.0], [1000.0, 0.0, -40.0], [0.0, 100.0, 0.0], [1000.0, 100.0, -40.0]]
     surface = FreeSurface(surface=NurbsPatch(points, [1.0] * 4, [0.0, 1.0], [0.0, 1.0], 1, 1, 2, 2))
@@ -519,6 +542,7 @@ def test_free_surface_slope():
     assert TOL.is_close(_volume(surface), BEAM_VOLUME - 1000.0 * 100.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_free_surface_curved_with_different_counts():
     # degree 2 in U: z(t) = -80 t (1 - t) on the curve, whose average is -80 / 6. The order of the points is row wise.
     points = [[0.0, 0.0, 0.0], [500.0, 0.0, -40.0], [1000.0, 0.0, 0.0], [0.0, 100.0, 0.0], [500.0, 100.0, -40.0], [1000.0, 100.0, 0.0]]
@@ -546,6 +570,7 @@ def test_nurbs_patch_knots_of_the_schema_and_a_full_vector():
         assert NurbsPatch(points, [1.0] * 6, knots_u, [0.0, 1.0], 2, 1, 3, 2).to_surface().mults_u == [3, 3]
 
 
+@pytest.mark.requires_occ
 def test_free_surface_from_surface_and_element():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     to_model = Transformation.from_frame(beam.ref_sides[2])

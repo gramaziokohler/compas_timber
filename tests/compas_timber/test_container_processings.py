@@ -69,6 +69,7 @@ def _pattern_contour():
     return PatternContour(insertion_patterns=InsertionPatterns([InsertionPattern(_through_hole())]), contour=contour)
 
 
+@pytest.mark.requires_occ
 def test_group_applies_its_processings(beam):
     beam.add_feature(ProcessingGroup(subprocessings=[_through_hole(100.0, 50.0), _through_hole(500.0, 50.0)]))
 
@@ -108,6 +109,7 @@ def test_group_json_round_trip():
     assert group.subprocessings[0].start_x == 100.0
 
 
+@pytest.mark.requires_occ
 def test_connector_is_produced_by_its_processings(beam):
     info = ConnectorInfo("plate", Frame.worldXY())
     beam.add_feature(Connector(connector_info=info, subprocessings=[_through_hole(100.0, 50.0)]))
@@ -115,6 +117,7 @@ def test_connector_is_produced_by_its_processings(beam):
     assert TOL.is_close(_volume(beam), BEAM_VOLUME - _hole_volume(beam))
 
 
+@pytest.mark.requires_occ
 def test_connector_without_processings_leaves_geometry(beam):
     beam.add_feature(Connector(connector_info=ConnectorInfo("plate", Frame.worldXY())))
 
@@ -158,6 +161,7 @@ def test_variant_rejects_out_of_range():
         Variant(orientation="middle")
 
 
+@pytest.mark.requires_occ
 def test_variant_leaves_geometry(beam):
     beam.add_feature(Variant(start_x=100.0, cut_off=True))
 
@@ -200,12 +204,14 @@ def test_node_frames_shorter_last_space():
     assert [frame.point.x for frame in contour.node_frames()] == [0.0, 100.0, 200.0, 250.0]
 
 
+@pytest.mark.requires_occ
 def test_pattern_contour_drills_at_each_node(beam):
     beam.add_feature(_pattern_contour())
 
     assert TOL.is_close(_volume(beam), BEAM_VOLUME - 5 * _hole_volume(beam))
 
 
+@pytest.mark.requires_occ
 def test_pattern_contour_holes_are_at_the_nodes(beam):
     """A cut which removes the part of the beam holding the first three nodes must take their holes with it."""
     beam.add_feature(_pattern_contour())
@@ -214,6 +220,7 @@ def test_pattern_contour_holes_are_at_the_nodes(beam):
     assert TOL.is_close(_volume(beam), 650.0 * 100.0 * 200.0 - 2 * _hole_volume(beam))
 
 
+@pytest.mark.requires_occ
 def test_pattern_contour_position_offsets_from_the_node(beam):
     # an offset along the node's X axis, which points to the start of the segment
     pattern = InsertionPattern(_through_hole(), Frame([30.0, 0.0, 0.0], [1, 0, 0], [0, 1, 0]))

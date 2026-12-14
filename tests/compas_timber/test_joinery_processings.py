@@ -47,6 +47,7 @@ def copy_with_json(processing):
     return json_loads(json_dumps(processing))
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "make",
     [
@@ -149,12 +150,14 @@ def test_house_json_round_trip(make, nested):
     assert restored.subprocessings[0].params.as_dict() == nested().params.as_dict()
 
 
+@pytest.mark.requires_occ
 def test_house_leaves_a_block_at_the_cut():
     assert removed(make_house()) == pytest.approx(100.0 * WIDTH * HEIGHT - 160.0 * 80.0 * 20.0)
     assert holds(make_house(), 90.0, 50.0, 100.0)
     assert not holds(make_house(), 70.0, 50.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_house_at_the_end_of_the_beam():
     house = make_house(orientation="end", start_x=900.0)
     assert removed(house) == pytest.approx(100.0 * WIDTH * HEIGHT - 160.0 * 80.0 * 20.0)
@@ -162,6 +165,7 @@ def test_house_at_the_end_of_the_beam():
     assert not holds(house, 50.0 + 880.0, 50.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_house_with_nested_tenon_on_top_of_the_block():
     house = make_house(subprocessings=[make_tenon()])
     assert removed(house) == pytest.approx(100.0 * WIDTH * HEIGHT - 160.0 * 80.0 * 20.0 - 100.0 * 40.0 * 40.0)
@@ -169,16 +173,19 @@ def test_house_with_nested_tenon_on_top_of_the_block():
     assert not holds(house, 30.0, 50.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_house_with_nested_dovetail_tenon():
     nested = DovetailTenon(orientation="start", start_x=80.0, start_y=50.0, start_depth=50.0, length=100.0, width=30.0, height=28.0)
     beam, geometry = apply(make_house(subprocessings=[nested]))
     assert LENGTH * WIDTH * HEIGHT - geometry.volume < 100.0 * WIDTH * HEIGHT - 160.0 * 80.0 * 20.0
 
 
+@pytest.mark.requires_occ
 def test_house_mortise_alone():
     assert removed(make_house_mortise()) == pytest.approx(100.0 * 60.0 * 20.0)
 
 
+@pytest.mark.requires_occ
 def test_house_mortise_nested_mortise_starts_at_the_bottom_of_the_house():
     house = make_house_mortise(subprocessings=[make_mortise()])
     assert removed(house) == pytest.approx(100.0 * 60.0 * 20.0 + 60.0 * 30.0 * 40.0)
@@ -186,6 +193,7 @@ def test_house_mortise_nested_mortise_starts_at_the_bottom_of_the_house():
     assert holds(house, 130.0, 50.0, 70.0)
 
 
+@pytest.mark.requires_occ
 def test_house_mortise_with_nested_dovetail_mortise():
     nested = DovetailMortise(start_x=100.0, start_y=50.0, start_depth=20.0, length=60.0, width=30.0, depth=28.0)
     assert removed(make_house_mortise(subprocessings=[nested])) > 100.0 * 60.0 * 20.0
@@ -259,10 +267,12 @@ def test_japanese_scale_and_json(cls):
     assert restored.params.as_dict() == make_japanese(cls, cone_angle=5.0).params.as_dict()
 
 
+@pytest.mark.requires_occ
 def test_japanese_tenon_volume_without_lap():
     assert removed(make_japanese()) == pytest.approx(300.0 * WIDTH * HEIGHT - TENON_VOLUME, abs=TENON_VOLUME * 1e-3)
 
 
+@pytest.mark.requires_occ
 def test_japanese_tenon_lap_is_cut_into_the_shoulder():
     with_lap = make_japanese(use_lap=True, lap_offset=10.0, lap_depth=20.0)
     assert removed(with_lap) - removed(make_japanese()) == pytest.approx(20.0 * 50.0 * WIDTH)
@@ -271,6 +281,7 @@ def test_japanese_tenon_lap_is_cut_into_the_shoulder():
     assert holds(with_lap, 330.0, 50.0, 195.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "orientation, start_x, sign",
     [("start", 300.0, -1.0), ("end", 700.0, 1.0)],
@@ -284,23 +295,27 @@ def test_japanese_tenon_runs_away_from_the_part(orientation, start_x, sign):
     assert holds(tenon, start_x - sign * 10.0, 90.0, 100.0)  # the part
 
 
+@pytest.mark.requires_occ
 def test_japanese_tenon_bottom_of_the_neck_is_at_the_offset():
     tenon = make_japanese(start_y=50.0)
     assert holds(tenon, 275.0, 50.0, HEIGHT - 60.0 - 1.0)
     assert not holds(tenon, 275.0, 50.0, HEIGHT - 60.0 + 1.0)
 
 
+@pytest.mark.requires_occ
 def test_japanese_head_goes_deeper_than_the_neck():
     tenon = make_japanese(start_y=50.0)
     assert holds(tenon, 300.0 - 55.0, 50.0, HEIGHT - 60.0 + 5.0)
 
 
+@pytest.mark.requires_occ
 def test_japanese_cone_angle_narrows_with_the_depth():
     tenon = make_japanese(start_y=50.0, cone_angle=2.0)
     assert holds(tenon, 275.0, 63.0, 10.0)
     assert not holds(tenon, 275.0, 63.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_japanese_flanks_which_do_not_reach_the_middle_plane_fail():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([make_japanese(cone_angle=10.0)])
@@ -308,10 +323,12 @@ def test_japanese_flanks_which_do_not_reach_the_middle_plane_fail():
     assert beam.debug_info
 
 
+@pytest.mark.requires_occ
 def test_japanese_mortise_volume_without_lap():
     assert removed(make_japanese(JapaneseMortise)) == pytest.approx(300.0 * WIDTH * HEIGHT + TENON_VOLUME, abs=TENON_VOLUME * 1e-3)
 
 
+@pytest.mark.requires_occ
 def test_japanese_mortise_lap_stands_out_of_the_shoulder():
     with_lap = make_japanese(JapaneseMortise, use_lap=True, lap_offset=10.0, lap_depth=20.0)
     assert removed(make_japanese(JapaneseMortise)) - removed(with_lap) == pytest.approx(20.0 * 50.0 * WIDTH)
@@ -320,6 +337,7 @@ def test_japanese_mortise_lap_stands_out_of_the_shoulder():
     assert not holds(with_lap, 270.0, 50.0, 195.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("orientation, start_x, sign", [("start", 300.0, 1.0), ("end", 700.0, -1.0)])
 def test_japanese_mortise_runs_into_the_part(orientation, start_x, sign):
     mortise = make_japanese(JapaneseMortise, orientation=orientation, start_x=start_x, start_y=40.0)
@@ -331,6 +349,7 @@ def test_japanese_mortise_runs_into_the_part(orientation, start_x, sign):
     assert not holds(mortise, start_x - sign * 10.0, 40.0, 100.0)  # the trimmed end
 
 
+@pytest.mark.requires_occ
 def test_japanese_tenon_and_mortise_fit():
     tenon = make_japanese(start_x=600.0, use_lap=True)
     mortise = make_japanese(JapaneseMortise, orientation="end", start_x=500.0, use_lap=True)
@@ -397,6 +416,7 @@ def test_scarf_joint_scale_and_json():
     assert restored.params.as_dict() == make_scarf(num_drill_hole=2).params.as_dict()
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_refside():
     assert removed(make_scarf()) == pytest.approx(SCARF_VOLUME)
     assert not holds(make_scarf(), 90.0, 50.0, 5.0)  # in front of start_x
@@ -405,6 +425,7 @@ def test_scarf_joint_refside():
     assert holds(make_scarf(), 305.0, 50.0, 195.0)  # behind the end of the scarf
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_at_the_end_of_the_beam():
     scarf = make_scarf(orientation="end", start_x=900.0)
     assert removed(scarf) == pytest.approx(SCARF_VOLUME)
@@ -413,6 +434,7 @@ def test_scarf_joint_at_the_end_of_the_beam():
     assert holds(scarf, 695.0, 50.0, 195.0)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_on_another_reference_side():
     scarf = make_scarf(ref_side_index=2)
     assert removed(scarf) == pytest.approx(SCARF_VOLUME)
@@ -420,6 +442,7 @@ def test_scarf_joint_on_another_reference_side():
     assert not holds(scarf, 110.0, 50.0, 190.0)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_baseside_ends_are_perpendicular_to_the_faces():
     scarf = make_scarf(scarf_shape="baseside")
     assert removed(scarf) == pytest.approx(SCARF_VOLUME)
@@ -428,11 +451,13 @@ def test_scarf_joint_baseside_ends_are_perpendicular_to_the_faces():
     assert holds(scarf, 295.0, 50.0, 195.0)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_classic_is_symmetrical_whatever_the_lap_length_and_depth_opp_side():
     scarf = make_scarf(scarf_shape="classic", lap_length=1.0, depth_opp_side=1.0)
     assert removed(scarf) == pytest.approx((100.0 * HEIGHT + 20000.0) * WIDTH)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_drill_holes_at_the_quarters():
     scarf = make_scarf(num_drill_hole=2, drill_hole_diam_1=20.0, drill_hole_diam_2=20.0)
     assert removed(scarf) == pytest.approx(SCARF_VOLUME + math.pi * 100.0 * (70.0 + 130.0), rel=1e-6)
@@ -440,12 +465,14 @@ def test_scarf_joint_drill_holes_at_the_quarters():
     assert not holds(scarf, 250.0, 50.0, 10.0)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_first_drill_hole_has_the_lower_x():
     scarf = make_scarf(orientation="end", start_x=900.0, num_drill_hole=2, drill_hole_diam_1=30.0, drill_hole_diam_2=10.0)
     assert not holds(scarf, 750.0 + 12.0, 50.0, 10.0)
     assert holds(scarf, 850.0 + 12.0, 50.0, 10.0)
 
 
+@pytest.mark.requires_occ
 def test_scarf_joint_without_inclination_fails():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([ScarfJoint()])
@@ -521,6 +548,7 @@ def test_dovetail_scale_and_json():
     assert copy_with_json(make_dovetail()).params.as_dict() == make_dovetail().params.as_dict()
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "kwargs, expected",
     [
@@ -539,6 +567,7 @@ def test_dovetail_volume(kwargs, expected):
     assert removed(make_dovetail(**kwargs)) == pytest.approx(expected)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("position, tail_y, lap_y", [("refedge", 35.0, 85.0), ("oppedge", 65.0, 15.0)])
 @pytest.mark.parametrize("orientation, start_x, sign", [("start", 100.0, 1.0), ("end", 900.0, -1.0)])
 def test_dovetail_tail_and_lap_are_on_the_correct_side(position, tail_y, lap_y, orientation, start_x, sign):
@@ -549,6 +578,7 @@ def test_dovetail_tail_and_lap_are_on_the_correct_side(position, tail_y, lap_y, 
     assert not holds(dovetail, start_x - sign * 10.0, tail_y, 130.0)
 
 
+@pytest.mark.requires_occ
 def test_dovetail_upper_face_falls_towards_the_outer_edge():
     dovetail = make_dovetail(shape="american")
     assert holds(dovetail, 150.0, 65.0, 80.0)
@@ -556,12 +586,14 @@ def test_dovetail_upper_face_falls_towards_the_outer_edge():
     assert holds(dovetail, 150.0, 5.0, 140.0)
 
 
+@pytest.mark.requires_occ
 def test_dovetail_lower_face_falls_towards_the_end():
     dovetail = make_dovetail(shape="american")
     assert holds(dovetail, 110.0, 35.0, 190.0)
     assert not holds(dovetail, 190.0, 35.0, 190.0)
 
 
+@pytest.mark.requires_occ
 def test_dovetail_european_hooks():
     dovetail = make_dovetail(shape="european")
     assert not holds(dovetail, 150.0, 69.0, 80.0)  # behind the upper hook
@@ -570,11 +602,13 @@ def test_dovetail_european_hooks():
     assert not holds(dovetail, 160.0, 35.0, 195.0)  # in front of the lower hook
 
 
+@pytest.mark.requires_occ
 def test_dovetail_without_cut_off_keeps_the_end():
     assert holds(make_dovetail(cut_off=False), 50.0, 85.0, 100.0)
     assert not holds(make_dovetail(cut_off=True), 50.0, 35.0, 130.0)
 
 
+@pytest.mark.requires_occ
 def test_dovetail_without_slope_fails():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([Dovetail()])
@@ -661,6 +695,7 @@ def test_tyrolean_dovetail_scale_and_json():
     assert (restored.frosch.width, restored.frosch.depth) == (20.0, 10.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize(
     "kwargs, expected",
     [
@@ -679,6 +714,7 @@ def test_tyrolean_dovetail_volume(kwargs, expected):
     assert removed(make_tyrolean(**kwargs)) == pytest.approx(expected)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("position", ["refedge", "oppedge"])
 def test_tyrolean_dovetail_volume_with_angle(position):
     # the depth of the upper face at the corners of the parallelogram, from the corner of the shoulder and the lap
@@ -692,6 +728,7 @@ def test_tyrolean_dovetail_volume_with_angle(position):
     assert removed(tyrolean) == pytest.approx(lap + faces)
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_start_x_is_on_the_reference_edge():
     # the tail leans towards the end by 70 * cot(60) = 40.4 at the far edge of the tail
     tyrolean = make_tyrolean(start_x=300.0, angle=60.0)
@@ -701,6 +738,7 @@ def test_tyrolean_dovetail_start_x_is_on_the_reference_edge():
     assert not holds(tyrolean, 258.0, 69.0, 100.0)
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_start_x_is_on_the_reference_edge_also_with_the_tail_on_the_opposite_edge():
     # the end line passes (300, 0), and the tail starts at y = 30
     tyrolean = make_tyrolean(start_x=300.0, angle=60.0, lap_position="oppedge")
@@ -709,6 +747,7 @@ def test_tyrolean_dovetail_start_x_is_on_the_reference_edge_also_with_the_tail_o
     assert not holds(tyrolean, 300.0, 15.0, 100.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("position, tail_y, lap_y", [("refedge", 35.0, 85.0), ("oppedge", 65.0, 15.0)])
 @pytest.mark.parametrize("orientation, start_x, sign", [("start", 100.0, 1.0), ("end", 900.0, -1.0)])
 def test_tyrolean_dovetail_tail_and_lap_are_on_the_correct_side(position, tail_y, lap_y, orientation, start_x, sign):
@@ -719,6 +758,7 @@ def test_tyrolean_dovetail_tail_and_lap_are_on_the_correct_side(position, tail_y
     assert not holds(tyrolean, start_x - sign * 10.0, tail_y, 100.0)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("position, near_y, far_y", [("refedge", 1.0, 69.0), ("oppedge", 99.0, 31.0)])
 def test_tyrolean_dovetail_faces_widen_towards_the_end_and_the_lap(position, near_y, far_y):
     tyrolean = make_tyrolean(lap_position=position)
@@ -732,12 +772,14 @@ def test_tyrolean_dovetail_faces_widen_towards_the_end_and_the_lap(position, nea
     assert not holds(tyrolean, 101.0, far_y, 36.0 - length_drop)
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_faces_are_symmetrical():
     tyrolean = make_tyrolean()
     assert holds(tyrolean, 179.0, 69.0, 158.0)
     assert not holds(tyrolean, 179.0, 69.0, 162.0)
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_frosch_bulge_stands_out_of_the_tail():
     frosch = Frosch(20.0, 10.0)
     assert holds(make_tyrolean(frosch=frosch), 105.0, 75.0, 100.0)
@@ -746,6 +788,7 @@ def test_tyrolean_dovetail_frosch_bulge_stands_out_of_the_tail():
     assert not holds(make_tyrolean(frosch=frosch), 105.0, 85.0, 100.0)  # the bulge has a depth
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_frosch_pockets_are_in_the_corners_of_the_shoulder():
     frosch = Frosch(20.0, 10.0)
     tyrolean = make_tyrolean(frosch=frosch)
@@ -757,6 +800,7 @@ def test_tyrolean_dovetail_frosch_pockets_are_in_the_corners_of_the_shoulder():
     assert holds(tyrolean, 195.0, 5.0, 5.0)  # the pockets have a depth
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_frosch_wider_than_the_tail_fails():
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)
     beam.add_features([make_tyrolean(frosch=Frosch(75.0, 10.0))])
@@ -764,16 +808,19 @@ def test_tyrolean_dovetail_frosch_wider_than_the_tail_fails():
     assert beam.debug_info
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_frosch_pocket_only_on_the_processed_side():
     tyrolean = make_tyrolean(frosch=Frosch(20.0, 10.0), process_side="refside")
     assert not holds(tyrolean, 185.0, 5.0, 5.0)
     assert holds(tyrolean, 185.0, 5.0, 195.0)
 
 
+@pytest.mark.requires_occ
 def test_tyrolean_dovetail_klingschrot_faces_stay_planar():
     assert removed(make_tyrolean(klingschrot=Klingschrot(300.0, 80.0))) == pytest.approx(END_VOLUME + TYROLEAN_LAP + 2.0 * TYROLEAN_FACE)
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("kwargs", [{"angle": None}, {"slope": None}])
 def test_tyrolean_dovetail_without_angle_or_slope_fails(kwargs):
     beam = Beam(Frame.worldXY(), LENGTH, WIDTH, HEIGHT)

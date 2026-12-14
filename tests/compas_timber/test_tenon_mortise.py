@@ -425,6 +425,7 @@ def test_tenon_mortise_serialization(processing, module, boolean_op, cross_beam,
     rounded.assert_not_called()
 
 
+@pytest.mark.requires_occ
 @pytest.mark.parametrize("shape", ["automatic", "radius", "round"])
 def test_mortise_rounds_only_the_edges_along_its_depth(shape):
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
@@ -436,6 +437,7 @@ def test_mortise_rounds_only_the_edges_along_its_depth(shape):
     assert 20000000.0 - volume == pytest.approx(80.0 * 40.0 * 60.0 - (4.0 - math.pi) * 10.0**2 * 60.0, abs=1.0)
 
 
+@pytest.mark.requires_occ
 def test_tenon_rounds_only_the_edges_along_its_height():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     beam.add_feature(Tenon(orientation="end", start_x=900.0, start_y=50.0, length=80.0, width=40.0, height=60.0, shape="radius", shape_radius=10.0))
@@ -446,6 +448,7 @@ def test_tenon_rounds_only_the_edges_along_its_height():
     assert volume == pytest.approx(18000000.0 + 80.0 * 40.0 * 60.0 - (4.0 - math.pi) * 10.0**2 * 60.0, abs=1.0)
 
 
+@pytest.mark.requires_occ
 def test_default_shape_with_a_radius_of_half_the_width_is_applied():
     beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
     beam.add_feature(Mortise(start_x=300.0, start_y=50.0))
