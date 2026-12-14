@@ -920,3 +920,10 @@ def test_processing_name_survives_serialization():
     restored = json_loads(json_dumps(JackRafterCut(OrientationType.START, start_x=100.0, name="Trim")))
 
     assert restored.name == "Trim"
+
+
+def test_reader_reads_each_element_as_the_class_which_declares_its_processing_name():
+    class MarkedCut(JackRafterCut):
+        pass  # inherits PROCESSING_NAME "JackRafterCut"
+
+    assert BTLxReader()._processing_types["JackRafterCut"] is JackRafterCut

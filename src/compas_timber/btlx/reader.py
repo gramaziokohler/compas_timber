@@ -15,7 +15,20 @@ from compas_timber.fabrication import BTLxProcessing
 from compas_timber.fabrication import Contour
 from compas_timber.fabrication import DualContour
 from compas_timber.model import TimberModel
-from compas_timber.utils import get_leaf_subclasses
+
+
+def _processings_by_name(cls=BTLxProcessing):
+    """The processing classes by the BTLx element they are read from: each class which declares a ``PROCESSING_NAME``.
+
+    A class which only inherits it is not one of them: the element is read as the class which declares it.
+
+    """
+    processings = {}
+    for subclass in cls.__subclasses__():
+        if "PROCESSING_NAME" in subclass.__dict__:
+            processings[subclass.PROCESSING_NAME] = subclass
+        processings.update(_processings_by_name(subclass))
+    return processings
 
 
 class BTLxReader(object):
@@ -24,6 +37,10 @@ class BTLxReader(object):
     BTLx is a format used for representing timber fabrication data.
 
     Use BTLxReader.read() to read a BTLx file and return a TimberModel.
+
+    Each processing element is read as the class which declares its name as ``PROCESSING_NAME``. A subclass which only
+    inherits the name is never read: it is read back as the class it derives from.
+    A subclass which declares the same name again is read instead of the class it derives from.
 
     .. note::
         TODO: Add optional tolerance parameter to allow users to specify model units (MM or M).
@@ -40,7 +57,7 @@ class BTLxReader(object):
 
     def __init__(self):
         self._errors = []
-        self._processing_types = {cls.PROCESSING_NAME: cls for cls in get_leaf_subclasses(BTLxProcessing)}
+        self._processing_types = _processings_by_name()
 
     @property
     def errors(self):

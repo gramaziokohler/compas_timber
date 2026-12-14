@@ -29,7 +29,6 @@ from compas_timber.utils import combine_parallel_segments
 from compas_timber.utils import extend_line_segments
 from compas_timber.utils import get_interior_corner_indices
 from compas_timber.utils import get_interior_segment_indices
-from compas_timber.utils import get_leaf_subclasses
 
 
 def test_intersection_line_line_param():
@@ -561,70 +560,6 @@ def test_get_interior_segment_indices_concave(concave_polyline):
 def test_get_interior_segment_indices_count(concave_polyline):
     result = get_interior_segment_indices(concave_polyline)
     assert len(result) == 1
-
-
-# ==========================================================================
-# get_leaf_subclasses
-# ==========================================================================
-
-
-def test_get_leaf_subclasses_no_subclasses():
-    class Leaf:
-        pass
-
-    result = get_leaf_subclasses(Leaf)
-    assert result == []
-
-
-def test_get_leaf_subclasses_single_level():
-    class Base:
-        pass
-
-    class ChildA(Base):
-        pass
-
-    class ChildB(Base):
-        pass
-
-    result = get_leaf_subclasses(Base)
-    assert set(result) == {ChildA, ChildB}
-
-
-def test_get_leaf_subclasses_multi_level():
-    class Root:
-        pass
-
-    class Middle(Root):
-        pass
-
-    class Leaf1(Middle):
-        pass
-
-    class Leaf2(Middle):
-        pass
-
-    result = get_leaf_subclasses(Root)
-    # Middle is not a leaf because it has subclasses; Leaf1 and Leaf2 are leaves
-    assert set(result) == {Leaf1, Leaf2}
-    assert Middle not in result
-
-
-def test_get_leaf_subclasses_mixed():
-    class Top:
-        pass
-
-    class DirectLeaf(Top):
-        pass
-
-    class Branch(Top):
-        pass
-
-    class DeepLeaf(Branch):
-        pass
-
-    result = get_leaf_subclasses(Top)
-    assert set(result) == {DirectLeaf, DeepLeaf}
-    assert Branch not in result
 
 
 def test_get_brep_loop_vertex_indices_follows_loop_despite_reversed_edges():

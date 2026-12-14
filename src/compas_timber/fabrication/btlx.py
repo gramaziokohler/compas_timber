@@ -819,7 +819,8 @@ class BTLxProcessing(Data, ABC):
     tool_position : :class:`~compas_timber.fabrication.AlignmentType`
         The position of the tool relative to the beam. Can be 'left', 'center', or 'right'. Only used by specific processing types.
     PROCESSING_NAME : str
-        The name of the process.
+        The BTLx element the processing is written as. The :class:`~compas_timber.btlx.BTLxReader` reads it back as the
+        class which declares it, so a subclass which only inherits it is read back as its parent.
     ATTRIBUTE_MAP : dict
         Mapping of BTLx XML attribute names to Python attribute names.
     HEADER_ATTRIBUTE_MAP : dict

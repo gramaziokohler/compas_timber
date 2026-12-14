@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `BallNodeJoint` is now constructed from `*elements` and an optional `BallNodeFastenerParameters`; `BallNodeJoint.create()` builds and adds its ball-node fastener.
 * JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
 * `BTLxWriter` writes BTLx 2.4.0 (was 2.0.0), the first version after 2.2.0 in which a `ProcessingGroup` is valid. A receiver which only accepts BTLx 2.0 or 2.1 may refuse the files.
+* `BTLxReader` reads each processing element as the class which declares its `PROCESSING_NAME`: a subclass which only inherits it is read back as its parent, no longer as itself.
+* Removed `get_leaf_subclasses` from `compas_timber.utils`.
 
 ### Added
 * Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
