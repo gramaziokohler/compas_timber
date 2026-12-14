@@ -1111,14 +1111,14 @@ class ProcessingGroup(BTLxProcessing):
     Attributes
     ----------
     GROUP_NAME : str
-        The name of the groups of a subclass. None for a plain group.
+        The name of the groups of a subclass, e.g. "Taper". None for a plain group.
 
     Notes
     -----
     A group is read back from BTLx by the :class:`~compas_timber.btlx.BTLxReader` as a ``ProcessingGroup`` with its name,
     its subprocessings and its user attributes, whichever class wrote it.
 
-    **Subclassing.** A named kind of group:
+    **Subclassing.** A named kind of group (e.g. :class:`~compas_timber.fabrication.Taper`):
 
     * set ``GROUP_NAME``;
     * add an alternative constructor which makes its subprocessings from its arguments and the element, as other
@@ -1126,6 +1126,7 @@ class ProcessingGroup(BTLxProcessing):
     * optionally add its arguments as user attributes, to show them in BTLx as information.
 
     It stores only its subprocessings, and is read back from BTLx as a plain ``ProcessingGroup`` of them.
+    See :class:`~compas_timber.fabrication.Taper` for an example.
 
     Examples
     --------

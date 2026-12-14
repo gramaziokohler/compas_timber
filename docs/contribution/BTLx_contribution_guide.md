@@ -218,6 +218,8 @@ class NewGroup(ProcessingGroup):
 
 The subprocessings are made from the element as it is when the group is made: make it after `process_joinery()`, so that the extensions of the joints are included.
 
+See [`Taper`](../api/compas_timber.fabrication.md#compas_timber.fabrication.Taper) (`src/compas_timber/fabrication/taper.py`) for an example.
+
 !!! important
     A group subclass keeps `PROCESSING_NAME = "ProcessingGroup"`: it is written as a `<ProcessingGroup>`. The `BTLxReader` reads each element as the class which declares its `PROCESSING_NAME`, so any group, whichever class wrote it, is read back as a `ProcessingGroup` with its name, its subprocessings and its user attributes.
 
@@ -228,6 +230,7 @@ Every processing can carry user attributes (`add_user_attribute(name, value)`, o
 See also:
 
 - [`ProcessingGroup`](../api/compas_timber.fabrication.md#compas_timber.fabrication.ProcessingGroup)
+- [`Taper`](../api/compas_timber.fabrication.md#compas_timber.fabrication.Taper)
 
 
 ## Key Considerations

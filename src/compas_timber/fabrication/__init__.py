@@ -24,6 +24,8 @@ from .pocket import Pocket
 from .pocket import PocketProxy
 from .free_contour import FreeContour
 from .text import Text
+from .taper import Taper
+from .taper import TaperPositionType
 from .btlx import TenonShapeType
 from .btlx import EdgePositionType
 from .btlx import LimitationTopType
@@ -64,6 +66,8 @@ __all__ = [
     "FreeContour",
     "Text",
     "ProcessingGroup",
+    "Taper",
+    "TaperPositionType",
     "TenonShapeType",
     "EdgePositionType",
     "LimitationTopType",
