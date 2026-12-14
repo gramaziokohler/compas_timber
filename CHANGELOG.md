@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added `Taper` and `TaperPositionType`: a `ProcessingGroup` named "Taper" which narrows the section of a beam towards the start, the end or both ends of its blank with four `JackRafterCut`s per end. `Taper.from_beam()` computes the cuts from the length, depth and position and the blank, and adds those as user attributes. A taper is never joinery, so it is kept by `process_joinery()` and serialized with the beam.
 * Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name, its subprocessings and its user attributes, whichever class wrote it.
 * Added user attributes to `BTLxProcessing`: `add_user_attribute()`, `add_user_attributes()` and `user_attributes`, written to BTLx as its `UserAttributes` and read back by the `BTLxReader`. They are information only, never parameters of the processing.
+* Added protobuf messages for `ProcessingGroup` (recursive), `Taper` and user attributes (`UserAttributeData`, with their type), and a `user_attributes` field to every processing message.
 
 ### Changed
 * Fixed `BTLxWriter` ignoring a processing's `name`: if one is given, it is now written as the `Name` attribute, so processings can be told apart in a BTLx file.

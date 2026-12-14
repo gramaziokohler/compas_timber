@@ -460,6 +460,26 @@ from compas_timber.proto import panel_features_pb2  # noqa: E402
 from compas_timber.proto import planning_pb2  # noqa: E402
 from compas_timber.proto import structural_pb2  # noqa: E402
 
+
+# a user attribute is a (name, value) pair in __data__; its value keeps its type
+def _user_attribute_to_pb(attribute):
+    name, value = attribute
+    msg = fabrication_pb2.UserAttributeData(name=name)
+    if isinstance(value, str):
+        msg.string_value = value
+    elif isinstance(value, int):
+        msg.integer_value = value
+    else:
+        msg.real_value = value
+    return msg
+
+
+def _user_attribute_from_pb(msg):
+    return (msg.name, getattr(msg, msg.WhichOneof("value")))
+
+
+_STRUCTS["compas_timber.proto.UserAttributeData"] = (_user_attribute_to_pb, _user_attribute_from_pb)
+
 register(_fab.Contour, fabrication_pb2.ContourData)
 register(_fab.DualContour, fabrication_pb2.DualContourData)
 
@@ -486,6 +506,11 @@ _PROCESSINGS = [
 for _n in _PROCESSINGS:
     register(getattr(_fab, _n), getattr(fabrication_pb2, _n + "Data"))
 
+# a group's name is required by its constructor. A subclass without a message of its own is written as a
+# ProcessingGroup and read back as one, as the BTLxReader does.
+register(_fab.ProcessingGroup, fabrication_pb2.ProcessingGroupData, name_in_data=True)
+register(_fab.Taper, fabrication_pb2.TaperData, name_in_data=True)
+
 
 # FreeContour holds either a Contour or a DualContour under one __data__ key.
 def _freecontour_to_pb(obj):
@@ -497,6 +522,8 @@ def _freecontour_to_pb(obj):
     for key in ("ref_side_index", "priority", "process_id", "tool_id", "counter_sink", "tool_position", "depth_bounded"):
         if data.get(key) is not None:
             setattr(msg, key, data[key])
+    for attribute in data.get("user_attributes") or []:
+        msg.user_attributes.add().CopyFrom(_user_attribute_to_pb(attribute))
     param = data.get("contour_param_object")
     if isinstance(param, _fab.DualContour):
         msg.dual_contour.CopyFrom(_nested_to_pb(param))
@@ -507,6 +534,7 @@ def _freecontour_to_pb(obj):
 
 def _freecontour_from_pb(msg):
     data = {k: (getattr(msg, k) if msg.HasField(k) else None) for k in ("ref_side_index", "priority", "process_id", "tool_id", "counter_sink", "tool_position", "depth_bounded")}
+    data["user_attributes"] = [_user_attribute_from_pb(attribute) for attribute in msg.user_attributes]
     which = msg.WhichOneof("contour_param_object")
     data["contour_param_object"] = _nested_from_pb(getattr(msg, which)) if which else None
     obj = _fab.FreeContour.__from_data__(data)

@@ -9,13 +9,24 @@ import "compas_timber/proto/common.proto";
 // BTLx processings (compas_timber.fabrication).
 //
 // Proto has no inheritance, so the fields of the BTLxProcessing base class
-// (ref_side_index, priority, process_id) are copied into every concrete
-// message, along with the guid/name carried by the compas serialization
-// envelope. Field numbers 1-5 are reserved for those; processing-specific
+// (ref_side_index, priority, process_id, user_attributes) are copied into every
+// concrete message, along with the guid/name carried by the compas serialization
+// envelope. Field numbers 1-9 are reserved for those; processing-specific
 // fields start at 10.
 //
 // Scalars are `optional` so that a None in __data__ round-trips as absent
 // rather than collapsing to the proto3 default (0 / "" / false).
+
+// A user attribute of a processing: information only, written to BTLx as a
+// UserAttribute. The value keeps its type, as BTLx does (string, integer, real).
+message UserAttributeData {
+  string name = 1;
+  oneof value {
+    string string_value = 2;
+    int64 integer_value = 3;
+    double real_value = 4;
+  }
+}
 
 message ContourData {
   GuidRef guid = 1;
@@ -40,6 +51,7 @@ message JackRafterCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -54,6 +66,7 @@ message DoubleCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -69,6 +82,7 @@ message DrillingData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double angle = 12;
@@ -84,6 +98,7 @@ message LapData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -106,6 +121,7 @@ message MortiseData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -127,6 +143,7 @@ message TenonData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -150,6 +167,7 @@ message PocketData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -172,6 +190,7 @@ message SlotData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -193,6 +212,7 @@ message StepJointData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double strut_inclination = 12;
@@ -210,6 +230,7 @@ message StepJointNotchData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -231,6 +252,7 @@ message DovetailTenonData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -256,6 +278,7 @@ message DovetailMortiseData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -280,6 +303,7 @@ message FrenchRidgeLapData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double angle = 12;
@@ -294,6 +318,7 @@ message BirdsMouthData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -322,6 +347,7 @@ message LongitudinalCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double inclination = 12;
@@ -341,6 +367,7 @@ message SimpleScarfData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double length = 12;
@@ -357,6 +384,7 @@ message TextData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double angle = 12;
@@ -375,6 +403,7 @@ message FreeContourData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
   oneof contour_param_object {
     ContourData contour = 10;
     DualContourData dual_contour = 11;
@@ -398,6 +427,29 @@ message BTLxFromGeometryDefinitionData {
 }
 
 // Polymorphic wrapper: any BTLxProcessing instance.
+// A ProcessingGroup: its subprocessings are processings themselves, groups included.
+message ProcessingGroupData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional int32 ref_side_index = 3;
+  optional int32 priority = 4;
+  optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
+  repeated BTLxProcessingData subprocessings = 10;
+}
+
+// A Taper: a ProcessingGroup of its cuts, kept as its own message so that it
+// is read back as a Taper.
+message TaperData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional int32 ref_side_index = 3;
+  optional int32 priority = 4;
+  optional int32 process_id = 5;
+  repeated UserAttributeData user_attributes = 6;
+  repeated BTLxProcessingData subprocessings = 10;
+}
+
 message BTLxProcessingData {
   oneof processing {
     JackRafterCutData jack_rafter_cut = 1;
@@ -418,5 +470,7 @@ message BTLxProcessingData {
     SimpleScarfData simple_scarf = 16;
     TextData text = 17;
     FreeContourData free_contour = 18;
+    ProcessingGroupData processing_group = 19;
+    TaperData taper = 20;
   }
 }
