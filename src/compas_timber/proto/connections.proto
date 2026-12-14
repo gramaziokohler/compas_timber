@@ -375,8 +375,7 @@ message TRotationalTenonMortiseJointData {
   optional string tenon_shape = 19;
   optional double shape_radius = 20;
   optional double rotation_radius = 21;
-  optional string profile = 22;
-  optional double start_width = 23;
+  optional double taper_angle = 22;
   optional string end_mill = 24;
   optional double tool_angle = 25;
   optional double axis_offset = 26;

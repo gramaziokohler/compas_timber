@@ -22,24 +22,6 @@ from .solver import JointTopology
 from .utilities import beam_ref_side_incidence
 
 
-class RotationalTenonProfile(object):
-    """Enum for the profile of a :class:`TRotationalTenonMortiseJoint`.
-
-    Attributes
-    ----------
-    PARALLEL : literal("parallel")
-        Both flanks of the tenon are arcs around the rotation axis, so the tenon is equally wide all along.
-    CONICAL : literal("conical")
-        Both flanks are arcs of the same radii, but around centers moved off the rotation axis: the outer one's above
-        it, the inner one's below. So the tenon narrows evenly on both sides of the circle around the axis, from
-        `start_width` where it starts to `width` at its tip, and only seats at the end of the rotation.
-
-    """
-
-    PARALLEL = "parallel"
-    CONICAL = "conical"
-
-
 class EndMillType(object):
     """Enum for the end mill which cuts a :class:`TRotationalTenonMortiseJoint`.
 
@@ -71,6 +53,13 @@ class TRotationalTenonMortiseJoint(Joint):
     the main beam about the axis moves the tenon along its own arcs, and the mortise is the tenon's path out of the
     cross beam's face on the same side. So, like a dovetail, the joint goes together from that face, and the hook
     keeps the tenon from being pulled straight out of it: the only way out is turning it back about the same axis.
+
+    With a `taper_angle`, the flanks are no longer arcs about the axis, but arcs of the same radii about centres moved
+    off it, that of the outer flank back towards the start of the tenon, that of the inner one ahead of the tip. The tip
+    keeps its place and its width, `width`, but the flanks turn off the arcs about the axis by `taper_angle` where they
+    meet it: the tenon widens towards its start, to `start_width`. Swinging in, it then has play all the way and seats
+    only at the end of the turn. The more it tapers, the more it can also be pulled straight out of the mortise: with a
+    strong taper, the hook no longer locks the joint.
 
     The mortise is milled into the shoulder and the tenon out of the main beam's end, as
     :class:`~compas_timber.fabrication.FreeContour` processings whose curves are exact NURBS arcs.
@@ -116,8 +105,8 @@ class TRotationalTenonMortiseJoint(Joint):
         Default reaches 3/4 of the cross beam's depth into it where it is deepest; for a dovetail end mill at most what
         keeps the tenon, which the inclined walls widen towards its end, within the main beam.
     width : float, optional
-        Width of the tenon across its arcs, at its tip (all along for a parallel profile). Default is half the main
-        beam's width.
+        Width of the tenon across its arcs, at its tip (all along without `taper_angle`). Default is half the main beam's
+        width.
     height : float, optional
         How far below its start the tenon reaches, to the bottom of its tip. Default hooks the tip 45 degrees around
         the axis (`rotation_radius * sin(45) + width / 2 - axis_offset`), but no more than 3/4 of the main beam below
@@ -139,12 +128,11 @@ class TRotationalTenonMortiseJoint(Joint):
         in the main beam's cross section. Raised, the tenon starts out already leaning around the axis; lowered, it
         first bulges away from the axis before it hooks back. Default is 0.0: level with the start, so that the tenon
         starts square to the face.
-    profile : str, optional
-        One of :class:`RotationalTenonProfile`. Default is PARALLEL.
-    start_width : float, optional
-        Width of a CONICAL tenon where it starts, split evenly on both sides of the circle around the axis. Default is
-        1.5 times `width`. Not used for a PARALLEL tenon. The more a tenon tapers, the more it can also be pulled
-        straight out of the mortise: with a strong taper, the hook no longer locks the joint.
+    taper_angle : float, optional
+        How far each flank turns off its arc about the rotation axis where the tenon seats, at the tip, in degrees, see
+        above: the rotational counterpart of the `cone_angle` of a :class:`~compas_timber.connections.TDovetailJoint`.
+        Where a ROUND tip's half circle meets the flanks; a SQUARE or RADIUS tip keeps the same flanks. Default is 0.0:
+        the flanks are arcs about the axis, along which the tenon slides all the way in.
     end_mill : str, optional
         One of :class:`EndMillType`. Default is FLAT.
     tool_angle : float, optional
@@ -166,6 +154,8 @@ class TRotationalTenonMortiseJoint(Joint):
         The axis the main beam turns about, from the shoulder along the main beam. Its direction is such that turning
         the main beam by a positive angle about it (right-hand rule) swings the tenon out of the mortise: away from the
         cross beam, unless the joint is mirrored to put the axis on the side of the acute angle.
+    start_width : float
+        Width of the tenon where it starts, at the shoulder, across its flanks: `width`, or more with a `taper_angle`.
     release_angle : float
         The turn about `rotation_axis`, in degrees, which brings the tenon all the way out of the cross beam, or None
         if it cannot get out.
@@ -199,8 +189,7 @@ class TRotationalTenonMortiseJoint(Joint):
         data["shape_radius"] = self.shape_radius
         data["rotation_radius"] = self.rotation_radius
         data["axis_offset"] = self.axis_offset
-        data["profile"] = self.profile
-        data["start_width"] = self.start_width
+        data["taper_angle"] = self.taper_angle
         data["end_mill"] = self.end_mill
         data["tool_angle"] = self.tool_angle
         data["tool_diameter"] = self.tool_diameter
@@ -221,8 +210,7 @@ class TRotationalTenonMortiseJoint(Joint):
         shape_radius=None,
         rotation_radius=None,
         axis_offset=None,
-        profile=None,
-        start_width=None,
+        taper_angle=None,
         end_mill=None,
         tool_angle=None,
         tool_diameter=None,
@@ -239,8 +227,7 @@ class TRotationalTenonMortiseJoint(Joint):
         self.shape_radius = shape_radius
         self.rotation_radius = rotation_radius
         self.axis_offset = axis_offset
-        self.profile = profile
-        self.start_width = start_width
+        self.taper_angle = taper_angle
         self.end_mill = end_mill
         self.tool_angle = tool_angle
         self.tool_diameter = tool_diameter
@@ -277,8 +264,7 @@ class TRotationalTenonMortiseJoint(Joint):
         self.height = self.height or min(hook, 0.75 * (thickness - self.start_depth))
         self.tenon_shape = self.tenon_shape or TenonShapeType.ROUND
         self.shape_radius = self.shape_radius or (self.tool_diameter / 2.0 if self.tool_diameter else self.width / 4.0)
-        self.profile = self.profile or RotationalTenonProfile.PARALLEL
-        self.start_width = self.start_width or 1.5 * self.width
+        self.taper_angle = self.taper_angle or 0.0
         self.end_mill = self.end_mill or EndMillType.FLAT
         self.tool_angle = self.tool_angle or 15.0
         self.length = self.length or self._default_length(main_width, thickness, cross_depth)
@@ -337,12 +323,15 @@ class TRotationalTenonMortiseJoint(Joint):
         return 180.0 if keys[180.0] < keys[0.0] else 0.0
 
     def _centered_start_y(self):
-        """The `start_y` which leaves the tenon, at its widest, as much room within the main beam on both sides."""
-        try:
-            u_min, u_max, _ = self._outline(self._wall_offset(self.length), start_y=0.0).bounds()
-        except BeamJoiningError:
-            return 0.0
-        return -(u_min + u_max) / 2.0
+        """The `start_y` which leaves the tenon, at its widest, as much room within the main beam on both sides: one
+        without taper, if the flanks cannot turn `taper_angle` off the arcs about the axis."""
+        for taper_angle in (self.taper_angle, 0.0):
+            try:
+                u_min, u_max, _ = self._outline(self._wall_offset(self.length), start_y=0.0, taper_angle=taper_angle).bounds()
+            except BeamJoiningError:
+                continue
+            return -(u_min + u_max) / 2.0
+        return 0.0
 
     ########################################################################
     # Faces and frame of the joint
@@ -448,6 +437,11 @@ class TRotationalTenonMortiseJoint(Joint):
         return Line(point, point + frame["down"].cross(frame["u"]))
 
     @property
+    def start_width(self):
+        outer, inner = self._outline(0.0).start_points
+        return _distance(outer, inner)
+
+    @property
     def release_angle(self):
         window = self._release_window(self._frame(), self._outline(self._wall_offset(self.length)))
         return None if window is None else math.degrees(window[0])
@@ -527,6 +521,14 @@ class TRotationalTenonMortiseJoint(Joint):
         if reason:
             raise BeamJoiningError(self.elements, self, debug_info=reason)
         frame = self._frame()
+        if self.taper_angle > 0.0 and not self._taper_fits(frame, self.taper_angle) and self._taper_fits(frame, 0.0):
+            raise BeamJoiningError(
+                self.elements,
+                self,
+                debug_info="The flanks cannot turn {} degrees off the arcs about the rotation axis: with this layout, at most {:.1f}. Make taper_angle smaller.".format(
+                    self.taper_angle, self._largest_taper_angle(frame)
+                ),
+            )
         widest = self._outline(self._wall_offset(self.length))  # at the end of the tenon, for a dovetail end mill
         reason = self._outside_of_main_beam(frame, widest)
         if reason:
@@ -539,7 +541,7 @@ class TRotationalTenonMortiseJoint(Joint):
                 self,
                 debug_info=(
                     "The tenon comes closer to the rotation axis, or reaches further from it, than where it starts, so it "
-                    "cannot swing out: make start_width smaller or move the axis."
+                    "cannot swing out: make taper_angle smaller or move the axis."
                 ),
             )
 
@@ -613,12 +615,12 @@ class TRotationalTenonMortiseJoint(Joint):
         """The rotation axis in the main beam's cross section at the shoulder: (u, v)."""
         return (self.start_y if start_y is None else start_y) - self.rotation_radius, -self.axis_offset
 
-    def _outline(self, offset, start_y=None):
+    def _outline(self, offset, start_y=None, taper_angle=None):
         return _TenonOutline(
             axis=self._axis(start_y),
             radius=self.rotation_radius,
             width=self.width,
-            start_width=self.start_width if self.profile == RotationalTenonProfile.CONICAL else self.width,
+            taper_angle=self.taper_angle if taper_angle is None else taper_angle,
             height=self.height,
             tip=self.tenon_shape,
             corner_radius=self.shape_radius,
@@ -674,8 +676,31 @@ class TRotationalTenonMortiseJoint(Joint):
             )
         return None
 
+    def _taper_fits(self, frame, taper_angle):
+        """True if the flanks can turn `taper_angle` off the arcs about the axis: the tenon can be drawn, at the shoulder
+        and at its end (wider for a dovetail end mill), stays within the main beam, can swing out and does not stray."""
+        try:
+            outlines = [self._outline(offset, taper_angle=taper_angle) for offset in (0.0, self._wall_offset(self.length))]
+        except BeamJoiningError:
+            return False
+        widest = outlines[1]
+        if self._outside_of_main_beam(frame, widest) or self._release_window(frame, widest) is None:
+            return False
+        return not any(self._strays(outline) for outline in outlines)
+
+    def _largest_taper_angle(self, frame):
+        """The largest `taper_angle` which fits this layout, see `_taper_fits`, to a hundredth of a degree."""
+        fits, fails = 0.0, 90.0
+        while fails - fits > 0.005:
+            middle = (fits + fails) / 2.0
+            if self._taper_fits(frame, middle):
+                fits = middle
+            else:
+                fails = middle
+        return fits
+
     def _strays(self, outline):
-        """True if a conical tenon's inner flank comes closer to the axis than where it starts, or its outer flank goes
+        """True if a tapered tenon's inner flank comes closer to the axis than where it starts, or its outer flank goes
         further: swinging out, that part would cut through the flank of the mortise, which follows the tenon there."""
         center = self._axis()
         outer, inner = (_distance(center, point) for point in outline.start_points)
@@ -863,7 +888,7 @@ class TRotationalTenonMortiseJoint(Joint):
         if shortest < 1e-4 * frame["margin"]:
             reason = "The tenon does not reach into the cross beam on the side of the obtuse angle: make length larger than {:.1f}.".format(self.length - shortest)
             if self.end_mill == EndMillType.DOVETAIL:
-                reason += " A dovetail end mill widens the tenon towards its end, so it may then need a smaller tool_angle or start_width to stay within the main beam."
+                reason += " A dovetail end mill widens the tenon towards its end, so it may then need a smaller tool_angle or taper_angle to stay within the main beam."
             raise BeamJoiningError(self.elements, self, debug_info=reason)
         return FreeContour.from_top_bottom_and_elements(
             Polyline(top + [top[0]]), Polyline(bottom + [bottom[0]]), self.cross_beam, interior=True, ref_side_index=self.cross_face_index
@@ -921,6 +946,13 @@ def _direction(angle):
     return math.cos(angle), math.sin(angle)
 
 
+def _rotated(point, center, angle):
+    """`point` turned about `center` by `angle`, in radians, counterclockwise."""
+    x, y = point[0] - center[0], point[1] - center[1]
+    cos, sin = math.cos(angle), math.sin(angle)
+    return (center[0] + x * cos - y * sin, center[1] + x * sin + y * cos)
+
+
 def _add(a, b, scale=1.0):
     return a[0] + b[0] * scale, a[1] + b[1] * scale
 
@@ -931,18 +963,6 @@ def _distance(a, b):
 
 def _angle(center, point):
     return math.atan2(point[1] - center[1], point[0] - center[0])
-
-
-def _circle_circle(center_a, radius_a, center_b, radius_b):
-    """The two points where two circles cross, or None."""
-    d = _distance(center_a, center_b)
-    if d < 1e-12 or d > radius_a + radius_b or d < abs(radius_a - radius_b):
-        return None
-    along = (radius_a**2 - radius_b**2 + d**2) / (2 * d)
-    across = math.sqrt(max(radius_a**2 - along**2, 0.0))
-    ex = ((center_b[0] - center_a[0]) / d, (center_b[1] - center_a[1]) / d)
-    base = _add(center_a, ex, along)
-    return _add(base, (-ex[1], ex[0]), across), _add(base, (ex[1], -ex[0]), across)
 
 
 def _line_circle(point, direction, center, radius):
@@ -1062,15 +1082,15 @@ class _TenonOutline(object):
 
     """
 
-    def __init__(self, axis, radius, width, start_width, height, tip, corner_radius, offset, joint):
+    def __init__(self, axis, radius, width, taper_angle, height, tip, corner_radius, offset, joint):
         half = width / 2.0
         outer, inner = radius + half, radius - half
         center = axis
         error = None
         if inner <= 0:
             error = "The rotation radius ({:.1f}) must be larger than half the width of the tenon ({:.1f}).".format(radius, half)
-        elif start_width < width - 1e-9:
-            error = "The start width ({:.1f}) of a conical tenon must not be smaller than its width ({:.1f}).".format(start_width, width)
+        elif taper_angle < 0.0:
+            error = "taper_angle must be 0 or more, got {}: flanks widening towards the tip would not let the tenon swing out.".format(taper_angle)
         elif abs(center[1]) >= inner:
             error = "The rotation axis lies too far from the start of the tenon (axis_offset {:.1f}): its inner flank, at {:.1f} from the axis, does not reach the start.".format(
                 -center[1], inner
@@ -1094,20 +1114,16 @@ class _TenonOutline(object):
 
         tip_center = _add(center, _direction(tip_angle), radius)
         outer_center = inner_center = center
-        if start_width > width + 1e-9:
-            # conical: both flanks keep their radius, but their circles are moved off the axis, so that the tenon starts
-            # wider by the same on both sides of the circle around the axis, and still meets the tip
-            middle = start_on(center, radius)
-            scale = start_width / width
-            flanks = []
-            for flank_radius in (outer, inner):
-                parallel = start_on(center, flank_radius)  # where the flank of a parallel tenon starts
-                start_point = (middle[0] + (parallel[0] - middle[0]) * scale, 0.0)
-                candidates = _circle_circle(tip_center, radius, start_point, flank_radius)
-                if candidates is None:
-                    raise BeamJoiningError(joint.elements, joint, debug_info="The start width ({:.1f}) is too large for this tenon.".format(start_width))
-                flanks.append(min(candidates, key=lambda c: _distance(c, center)))
-            outer_center, inner_center = flanks
+        if taper_angle > 0.0:
+            # both flanks keep their radius, but their circles are turned about the centre of the tip, off the axis: the
+            # outer one's back towards the start, the inner one's ahead, so that the tenon widens towards its start. Both
+            # still touch the tip's circle (a ROUND tip's half circle), where they turn `taper_angle` off the arcs about
+            # the axis: in the triangle of the axis, the tip's centre and that point, the angle at the point, while the
+            # one at the axis is asin(half * sin(taper) / radius)
+            taper = math.radians(taper_angle)
+            at_axis = math.asin(half * math.sin(taper) / radius)
+            outer_center = _rotated(center, tip_center, taper + at_axis)
+            inner_center = _rotated(center, tip_center, at_axis - taper)
 
         o = offset
         outer_o, inner_o, half_o = outer + o, inner - o, half + o

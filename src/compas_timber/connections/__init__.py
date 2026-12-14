@@ -19,11 +19,11 @@ from .t_birdsmouth import TBirdsmouthJoint
 from .t_lap import TLapJoint
 from .x_lap import XLapJoint
 from .x_notch import XNotchJoint
+from .x_rotational_lap import XRotationalLapJoint
 from .t_dovetail import TDovetailJoint
 from .mortise_tenon import MortiseTenonJoint
 from .t_tenon_mortise import TTenonMortiseJoint
 from .t_rotational_tenon_mortise import TRotationalTenonMortiseJoint
-from .t_rotational_tenon_mortise import RotationalTenonProfile
 from .t_rotational_tenon_mortise import EndMillType
 from .l_tenon_mortise import LTenonMortiseJoint
 from .y_butt import YButtJoint
@@ -63,6 +63,7 @@ __all__ = [
     "LMiterJoint",
     "XLapJoint",
     "XNotchJoint",
+    "XRotationalLapJoint",
     "TLapJoint",
     "LLapJoint",
     "JointCandidate",
@@ -77,7 +78,6 @@ __all__ = [
     "MortiseTenonJoint",
     "TTenonMortiseJoint",
     "TRotationalTenonMortiseJoint",
-    "RotationalTenonProfile",
     "EndMillType",
     "LTenonMortiseJoint",
     "YButtJoint",

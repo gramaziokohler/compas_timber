@@ -1,3 +1,4 @@
+import math
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -582,7 +583,39 @@ def test_nurbs_contour_to_contour_serializes_as_lines_only(closed_curve):
 def test_nurbs_contour_to_contour_keeps_geometry(closed_curve):
     contour = NurbsContour([closed_curve], depth=20.0, tessellation_count=64)
 
-    # the tessellated contour is built from the very same polyline, so the solids agree
+    # the tessellated contour stands in for the exact one, within what 64 straight pieces of a wavy curve miss
+    assert TOL.is_close(contour.to_contour().to_brep().volume, contour.to_brep().volume, rtol=5e-3)
+
+
+@pytest.mark.requires_occ
+def test_nurbs_contour_to_brep_is_exact():
+    radius, depth = 50.0, 20.0
+    half_circle = NurbsCurve.from_parameters(
+        [Point(radius, 0, 0), Point(radius, 2 * radius, 0), Point(-radius, 2 * radius, 0), Point(-radius, 0, 0)],
+        [1.0, 1.0 / 3.0, 1.0 / 3.0, 1.0],
+        [0.0, 1.0],
+        [4, 4],
+        3,
+    )
+    contour = NurbsContour([half_circle, Line(Point(-radius, 0, 0), Point(radius, 0, 0))], depth=depth, tessellation_count=8)
+
+    brep = contour.to_brep()
+
+    # the curve stays one face, not 8 straight pieces, and the solid reaches 0.001 above and below the contour
+    assert brep.is_solid
+    assert len(brep.faces) == 4
+    assert brep.volume == pytest.approx(math.pi * radius**2 / 2.0 * (depth + 0.002), rel=1e-4)  # 8 straight pieces: 3% less
+
+
+@pytest.mark.requires_occ
+def test_nurbs_contour_to_brep_falls_back_on_the_tessellation(closed_curve, monkeypatch):
+    contour = NurbsContour([closed_curve], depth=20.0, tessellation_count=64)
+
+    def unsupported(self):
+        raise NotImplementedError
+
+    monkeypatch.setattr(NurbsContour, "_extruded", unsupported)
+
     assert TOL.is_close(contour.to_contour().to_brep().volume, contour.to_brep().volume, rtol=1e-9)
 
 
@@ -633,7 +666,7 @@ def test_tessellated_output_matches_the_nurbs_geometry(plate, closed_curve):
     contour = FreeContour.from_nurbs_curves_and_element(closed_curve, plate, interior=True, tessellation_count=64)
     nurbs_contour = contour.contour_param_object
 
-    assert TOL.is_close(nurbs_contour.to_contour().to_brep().volume, nurbs_contour.to_brep().volume, rtol=1e-9)
+    assert TOL.is_close(nurbs_contour.to_contour().to_brep().volume, nurbs_contour.to_brep().volume, rtol=5e-3)
 
 
 def test_tessellated_serializer_is_looked_up_by_registration(plate, closed_curve):

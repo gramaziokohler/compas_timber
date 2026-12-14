@@ -18,6 +18,7 @@ from compas_timber.fabrication import Contour
 from compas_timber.fabrication import DualContour
 from compas_timber.fabrication import NurbsContour
 from compas_timber.fabrication import nurbs_curve_from_btlx
+from compas_timber.fabrication import nurbs_surface_from_btlx
 from compas_timber.model import TimberModel
 from compas_timber.utils import get_leaf_subclasses
 
@@ -638,7 +639,50 @@ def xml_to_contour_or_dual(element):
         return xml_to_contour(element)
 
 
+def xml_to_nurbs_surface(element: ET.Element):
+    """Converts the ``Surface`` element of a FreeSurface to a NURBS patch.
+
+    Parameters
+    ----------
+    element
+        The XML element representing the patch.
+
+    Returns
+    -------
+    :class:`compas_brep.surfaces.NurbsSurface`
+        The patch.
+
+    """
+    control_points_elem = element.find("{*}ControlPoints")
+    if control_points_elem is None:
+        raise ValueError("Surface element missing ControlPoints")
+    points = []
+    weights = []
+    for control_point_elem in control_points_elem.findall("{*}ControlPoint"):
+        points.append(_xml_to_point(control_point_elem))
+        weights.append(float(control_point_elem.attrib.get("W", 1.0)))
+
+    knots = []
+    for tag in ("KnotsU", "KnotsV"):
+        knots_elem = element.find("{*}" + tag)
+        if knots_elem is None or not (knots_elem.text and knots_elem.text.strip()):
+            raise ValueError("Surface element missing {}".format(tag))
+        knots.append([float(value) for value in knots_elem.text.split()])
+
+    return nurbs_surface_from_btlx(
+        points,
+        weights,
+        int(element.attrib["CountU"]),
+        int(element.attrib["CountV"]),
+        knots[0],
+        knots[1],
+        int(element.attrib["DegreeU"]),
+        int(element.attrib["DegreeV"]),
+    )
+
+
 # Register deserializers for complex types
 # Use unified deserializer for both Contour and DualContour to handle polymorphic FreeContour parameter
 BTLxReader.register_type_deserializer("Contour", xml_to_contour_or_dual)
 BTLxReader.register_type_deserializer("DualContour", xml_to_contour_or_dual)
+BTLxReader.register_type_deserializer("Surface", xml_to_nurbs_surface)

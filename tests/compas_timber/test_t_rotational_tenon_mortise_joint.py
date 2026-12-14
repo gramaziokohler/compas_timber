@@ -20,7 +20,6 @@ from compas_brep.curves import NurbsCurve
 
 from compas_timber.btlx import BTLxReader
 from compas_timber.connections import EndMillType
-from compas_timber.connections import RotationalTenonProfile
 from compas_timber.connections import TRotationalTenonMortiseJoint
 from compas_timber.elements import Beam
 from compas_timber.errors import BeamJoiningError
@@ -37,6 +36,7 @@ from compas_timber.model import TimberModel
 # cross beam along x: 160 deep, 160 high; centerlines in the plane z = 0
 MAIN_WIDTH, MAIN_THICKNESS, CROSS_SIZE = 120.0, 160.0, 160.0
 SHOULDER_Y = CROSS_SIZE / 2
+TAPER = 8.0  # degrees, as the walls of a tapered rotational lap
 
 
 def build(angle=90.0, tilt=0.0, cross_height=CROSS_SIZE, **kwargs):
@@ -141,8 +141,8 @@ def test_defaults(default_joint):
     assert joint.length == 0.75 * CROSS_SIZE
     assert joint.rotation in (0.0, 180.0)
     assert joint.tenon_shape == TenonShapeType.ROUND
-    assert joint.profile == RotationalTenonProfile.PARALLEL
-    assert joint.start_width == 1.5 * joint.width
+    assert joint.taper_angle == 0.0
+    assert joint.start_width == pytest.approx(joint.width)
     assert joint.end_mill == EndMillType.FLAT
     assert joint.tool_angle == 15.0
     assert joint.axis_offset == 0.0
@@ -196,10 +196,10 @@ def test_check_elements_compatibility():
         dict(start_y=-200.0),  # the tenon does not start within the main beam
         dict(width=100.0, start_y=0.0),  # the tenon hooks out of the main beam's side
         dict(start_depth=60.0, height=120.0),  # out of the main beam's opposite face
-        dict(profile=RotationalTenonProfile.CONICAL, start_width=20.0),  # narrower where it starts than at the tip
+        dict(taper_angle=-2.0),  # narrower where it starts than at the tip
         dict(cross_height=400.0),  # the cross beam reaches so far above the axis that the tenon cannot get out
         dict(axis_offset=100.0),  # so far above the start that the inner flank does not reach it
-        dict(profile=RotationalTenonProfile.CONICAL, start_width=600.0),  # too wide for its flanks to meet the tip
+        dict(taper_angle=60.0),  # its start too wide for the main beam
         dict(tenon_shape=TenonShapeType.RADIUS, shape_radius=30.0),  # corners as wide as the tenon
         dict(end_mill=EndMillType.DOVETAIL, width=100.0),  # too wide for the main beam even before it widens
         dict(start_depth=85.0),  # the cross beam's face lies within the margin of the inner flank: stuck
@@ -374,27 +374,80 @@ def test_dovetail_tenon_fits_and_swings_out(dovetail_joint):
     assert swings_out(joint, main, cross)
 
 
+def flank_turns(joint, outline):
+    """How far each flank, outer and inner, turns off the arc about the rotation axis where it ends, at the tip, in
+    degrees."""
+    axis = joint._axis()
+    turns = []
+    for center in outline.flank_centers:
+        flank = next(segment for segment in outline.segments if segment.center is not None and math.dist(segment.center, center) < 1e-9)
+        end = max((flank.start, flank.end), key=lambda point: abs(point[1]))  # v = 0 where the tenon starts
+        turn = math.atan2(end[1] - center[1], end[0] - center[0]) - math.atan2(end[1] - axis[1], end[0] - axis[0])
+        turns.append(abs(math.degrees(math.atan2(math.sin(turn), math.cos(turn)))))
+    return turns
+
+
+def test_tapered_flanks_turn_off_the_arcs_about_the_axis_by_the_taper_angle_at_the_tip():
+    _, joint, _, _, errors = build(taper_angle=TAPER)
+    assert not errors
+
+    outline = joint._outline(0.0)
+    assert flank_turns(joint, outline) == pytest.approx([TAPER, TAPER], abs=1e-9)
+    # the tip keeps its place around the axis and its width
+    tip = outline.segments[1]
+    assert math.hypot(tip.start[0] - tip.center[0], tip.start[1] - tip.center[1]) == pytest.approx(joint.width / 2)
+    plain = build()[1]
+    plain_tip = plain._outline(0.0).segments[1]
+    assert [c - a for c, a in zip(tip.center, joint._axis())] == pytest.approx([c - a for c, a in zip(plain_tip.center, plain._axis())])
+
+
+def test_the_flanks_of_a_square_tip_turn_off_the_arcs_about_the_axis_as_those_of_a_round_tip():
+    _, joint, _, _, errors = build(taper_angle=TAPER, tenon_shape=TenonShapeType.SQUARE)
+    assert not errors
+
+    assert flank_turns(joint, joint._outline(0.0)) == pytest.approx([TAPER, TAPER], abs=0.05)
+
+
 @pytest.mark.requires_occ
-def test_conical_tenon_narrows_on_both_flanks_from_its_start_to_its_tip():
-    _, joint, main, cross, errors = build(profile=RotationalTenonProfile.CONICAL, start_width=80.0)
+def test_tapered_tenon_widens_on_both_flanks_towards_its_start():
+    _, joint, main, cross, errors = build(taper_angle=TAPER)
     assert not errors
 
     outline = joint._outline(0.0)
     outer, inner = outline.start_points
     axis_u = joint.start_y - joint.rotation_radius
-    assert outer[0] - inner[0] == pytest.approx(80.0)
-    # wider by the same on both sides of the circle around the axis
-    assert outer[0] - axis_u - joint.rotation_radius == pytest.approx(40.0)
-    assert joint.rotation_radius - (inner[0] - axis_u) == pytest.approx(40.0)
+    assert joint.start_width == pytest.approx(outer[0] - inner[0])
+    assert joint.start_width > joint.width + 20.0
+    # wider on both sides of the circle around the axis
+    assert outer[0] - axis_u > joint.rotation_radius + joint.width / 2 + 5.0
+    assert inner[0] - axis_u < joint.rotation_radius - joint.width / 2 - 5.0
     # the flanks' circles: the outer one centered above the axis, the inner one below it (v points down)
     outer_center, inner_center = outline.flank_centers
     assert outer_center[1] < 0.0 < inner_center[1]
-    tip = outline.segments[1]
-    assert math.hypot(tip.start[0] - tip.center[0], tip.start[1] - tip.center[1]) == pytest.approx(joint.width / 2)
 
     assert swings_out(joint, main, cross)
     pulled = main.geometry.transformed(Translation.from_vector(up(joint) * 20))
     assert overlap(pulled, cross.geometry) > 100 * faceting(main, cross)
+
+
+def test_a_taper_angle_too_large_for_the_layout_is_reported_with_the_largest_which_fits():
+    start_y = build()[1].start_y  # the layout: where the tenon starts, else it is centered for each taper_angle
+    _, _, _, _, errors = build(taper_angle=60.0, start_y=start_y)
+
+    assert errors
+    message = errors[-1].debug_info
+    prefix = "The flanks cannot turn 60.0 degrees off the arcs about the rotation axis: with this layout, at most "
+    assert message.startswith(prefix) and message.endswith(". Make taper_angle smaller.")
+    largest = float(message[len(prefix) : -len(". Make taper_angle smaller.")])
+    assert 1.0 < largest < 60.0
+    assert not build(taper_angle=largest - 0.05, start_y=start_y)[4]
+    assert build(taper_angle=largest + 0.1, start_y=start_y)[4]
+
+
+def test_a_taper_angle_too_large_for_any_start_y_is_reported_too():
+    _, _, _, _, errors = build(taper_angle=60.0)
+
+    assert errors and "Make taper_angle smaller" in errors[-1].debug_info
 
 
 @pytest.mark.parametrize(
@@ -491,10 +544,10 @@ def test_axis_offset_moves_the_axis_square_to_the_face(axis_offset):
 
 @pytest.mark.requires_occ
 @pytest.mark.parametrize("end_mill", [EndMillType.DOVETAIL])
-@pytest.mark.parametrize("profile", [RotationalTenonProfile.PARALLEL, RotationalTenonProfile.CONICAL])
-def test_offset_axis_with_other_profiles_and_end_mills(profile, end_mill):
+@pytest.mark.parametrize("taper_angle", [0.0, TAPER])
+def test_offset_axis_with_and_without_taper_and_other_end_mills(taper_angle, end_mill):
     for axis_offset in (25.0, -25.0):
-        _, joint, main, cross, errors = build(axis_offset=axis_offset, profile=profile, end_mill=end_mill)
+        _, joint, main, cross, errors = build(axis_offset=axis_offset, taper_angle=taper_angle, end_mill=end_mill)
 
         assert not errors
         assert swings_out(joint, main, cross, angles=(30.0,))
@@ -613,9 +666,9 @@ def test_angled_tenon_too_short_for_the_obtuse_side_is_reported():
     assert "obtuse" in errors[-1].debug_info and "length" in errors[-1].debug_info
 
 
-def test_angled_conical_dovetail_too_short_for_the_obtuse_side_suggests_a_smaller_tool_angle():
-    # its default length keeps the conical tenon, which the dovetail widens, within the main beam, which is too short
-    _, _, _, _, errors = build(angle=70.0, end_mill=EndMillType.DOVETAIL, profile=RotationalTenonProfile.CONICAL)
+def test_angled_tapered_dovetail_too_short_for_the_obtuse_side_suggests_a_smaller_tool_angle():
+    # its default length keeps the tapered tenon, which the dovetail widens, within the main beam, which is too short
+    _, _, _, _, errors = build(angle=70.0, end_mill=EndMillType.DOVETAIL, taper_angle=TAPER)
 
     assert errors
     assert "obtuse" in errors[-1].debug_info and "tool_angle" in errors[-1].debug_info
@@ -681,11 +734,11 @@ def test_angled_with_start_depth():
 
 
 @pytest.mark.requires_occ
-@pytest.mark.parametrize("profile, tool_angle", [(RotationalTenonProfile.PARALLEL, 15.0), (RotationalTenonProfile.CONICAL, 10.0)])
-def test_angled_dovetail(profile, tool_angle):
-    # with 15 degrees, a conical tenon, wide where it starts, would be out of the main beam before it reaches past the
+@pytest.mark.parametrize("taper_angle, tool_angle", [(0.0, 15.0), (TAPER, 10.0)])
+def test_angled_dovetail(taper_angle, tool_angle):
+    # with 15 degrees, a tapered tenon, wide where it starts, would be out of the main beam before it reaches past the
     # face on the side of the obtuse angle
-    _, joint, main, cross, errors = build(angle=70.0, end_mill=EndMillType.DOVETAIL, profile=profile, tool_angle=tool_angle)
+    _, joint, main, cross, errors = build(angle=70.0, end_mill=EndMillType.DOVETAIL, taper_angle=taper_angle, tool_angle=tool_angle)
     assert not errors
     assert Brep.from_box(cross.blank).volume - cross.geometry.volume == pytest.approx(tenon_volume(main, cross), rel=1e-3)
 
@@ -708,9 +761,7 @@ def test_processing_joinery_again_replaces_the_features():
 
 
 def test_json_roundtrip():
-    model, joint, _, _, _ = build(
-        profile=RotationalTenonProfile.CONICAL, end_mill=EndMillType.DOVETAIL, tool_angle=12.0, tenon_shape=TenonShapeType.RADIUS, axis_offset=15.0, tool_diameter=20.0
-    )
+    model, joint, _, _, _ = build(taper_angle=TAPER, end_mill=EndMillType.DOVETAIL, tool_angle=12.0, tenon_shape=TenonShapeType.RADIUS, axis_offset=15.0, tool_diameter=20.0)
 
     copy = json_loads(json_dumps(model))
     other = list(copy.joints)[0]
@@ -724,7 +775,7 @@ def test_protobuf_roundtrip():
     from compas_pb import pb_dump_bts
     from compas_pb import pb_load_bts
 
-    _, joint, _, _, _ = build(profile=RotationalTenonProfile.CONICAL, end_mill=EndMillType.DOVETAIL, start_width=80.0, axis_offset=-20.0, tool_diameter=20.0)
+    _, joint, _, _, _ = build(taper_angle=TAPER, end_mill=EndMillType.DOVETAIL, axis_offset=-20.0, tool_diameter=20.0)
 
     other = pb_load_bts(pb_dump_bts(joint))
     assert type(other) is TRotationalTenonMortiseJoint

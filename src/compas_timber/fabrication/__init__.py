@@ -22,6 +22,8 @@ from .slot import Slot
 from .pocket import Pocket
 from .pocket import PocketProxy
 from .free_contour import FreeContour
+from .free_surface import FreeSurface
+from .free_surface import nurbs_surface_from_btlx
 from .text import Text
 from .btlx import TenonShapeType
 from .btlx import EdgePositionType
@@ -65,6 +67,8 @@ __all__ = [
     "Pocket",
     "PocketProxy",
     "FreeContour",
+    "FreeSurface",
+    "nurbs_surface_from_btlx",
     "Text",
     "TenonShapeType",
     "EdgePositionType",

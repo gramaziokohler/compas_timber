@@ -8,19 +8,42 @@ and runs `process_joinery()` again, so what you see is exactly what the library 
 * Joint parameters: the arguments of the joint's constructor. Parameters marked "auto" are left to the joint, which
   derives them from the beams; the slider shows the value it picked. Touch the slider to take over, press
   "Reset joint parameters" to hand them back.
-* Display: pull the beams apart to look inside the joint, ghost the uncut blanks, show the centerlines. Exploding
+* Display: pull the beams apart to look inside the joint, ghost the uncut blanks, show the centerlines, show the
+  BTLx processings: what each one removes from the uncut blank on its own, in a colour of its own, which the list of
+  features names, the beams drawn as outlines meanwhile. Processings may overlap, as each is defined on the blank. Exploding
   moves each piece along the direction it is inserted in, which the explorer derives per joint type from the joint's
-  own cuts (see "Insertion directions" below). A rotational tenon is swung out about its rotation axis instead, which
-  is drawn in red, with the circle the tenon's centerline follows.
+  own cuts (see "Insertion directions" below). A rotational tenon or lap is swung out about its rotation axis instead,
+  which is drawn in red, with the circle the tenon's centerline (or the male beam's, on the lap face) follows.
 * "Copy code" puts a script that rebuilds the current state on the clipboard (and prints it).
 
 Needs the `viz` extras (``pip install -e ".[viz]"``). Run with::
 
     python examples/model/0014_joint_explorer.py
 
+or, to start with another joint than the dovetail, give its name in the dropdown::
+
+    python examples/model/0014_joint_explorer.py "X-Rotational Lap"
+
+Sections of your own for the rotational lap, drawn in Rhino: give the file that
+``examples/Grasshopper/rotational_lap_sections.py``, called from a Grasshopper component, writes them to, and they
+join the presets in the "Section" dropdown::
+
+    python examples/model/0014_joint_explorer.py --sections "C:/path/to/sections.json"
+
+The explorer watches the file: when a section in it changes, or a new one appears, it is shown, a second or two after
+you let go of it in Rhino. The file is JSON, in the order of the dropdown::
+
+    {"sections": [{"name": "Chevron", "points": [[x, y], ...]}, ...]}
+
+X runs along the floor towards the hook, by the rotation axis, Y along the male beam; the joint stretches the section to
+the floor's length and the female beam's width.
+
 """
 
+import argparse
+import json
 import math
+import os
 import time
 
 from compas.colors import Color
@@ -33,6 +56,7 @@ from compas.geometry import Rotation
 from compas.geometry import Sphere
 from compas.geometry import Translation
 from compas.geometry import Vector
+from compas_brep import Brep
 from compas_viewer import Viewer
 from compas_viewer.components import Button
 from compas_viewer.components import Slider
@@ -41,13 +65,24 @@ from compas_viewer.components.boundcomponent import BoundComponent
 from compas_viewer.components.component import Component
 from compas_viewer.components.container import Container
 from compas_viewer.config import Config
+from PySide6.QtCore import QFileSystemWatcher
+from PySide6.QtCore import QPointF
+from PySide6.QtCore import QRectF
+from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QColor
+from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPalette
+from PySide6.QtGui import QPen
+from PySide6.QtGui import QPolygonF
 from PySide6.QtWidgets import QApplication
 from PySide6.QtWidgets import QComboBox
 from PySide6.QtWidgets import QHBoxLayout
 from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QSlider
+from PySide6.QtWidgets import QVBoxLayout
+from PySide6.QtWidgets import QWidget
 
 from compas_timber.connections import BallNodeJoint
 from compas_timber.connections import EndMillType
@@ -57,7 +92,6 @@ from compas_timber.connections import LFrenchRidgeLapJoint
 from compas_timber.connections import LLapJoint
 from compas_timber.connections import LMiterJoint
 from compas_timber.connections import LTenonMortiseJoint
-from compas_timber.connections import RotationalTenonProfile
 from compas_timber.connections import TBirdsmouthJoint
 from compas_timber.connections import TButtJoint
 from compas_timber.connections import TDovetailJoint
@@ -67,6 +101,7 @@ from compas_timber.connections import TStepJoint
 from compas_timber.connections import TTenonMortiseJoint
 from compas_timber.connections import XLapJoint
 from compas_timber.connections import XNotchJoint
+from compas_timber.connections import XRotationalLapJoint
 from compas_timber.connections import YButtJoint
 from compas_timber.elements import Beam
 from compas_timber.fabrication import StepShapeType
@@ -94,13 +129,16 @@ class Param(object):
     minimum, maximum, step : float
         The range of a slider.
     choices : list(str), optional
-        The options of a "choice" parameter.
+        The options of a "choice" parameter. None among them is drawn as a separator.
     zero_is_none : bool
         If True, a value of 0 is passed to the joint as None (e.g. "no drill hole").
+    mapping : dict, optional
+        For a "choice" parameter, the argument passed to the joint for each option, if not the option itself (e.g. the
+        points of a named section).
 
     """
 
-    def __init__(self, name, label, kind="float", default=None, minimum=0.0, maximum=100.0, step=1.0, choices=None, zero_is_none=False):
+    def __init__(self, name, label, kind="float", default=None, minimum=0.0, maximum=100.0, step=1.0, choices=None, zero_is_none=False, mapping=None):
         self.name = name
         self.label = label
         self.kind = kind
@@ -110,6 +148,7 @@ class Param(object):
         self.step = step
         self.choices = choices or []
         self.zero_is_none = zero_is_none
+        self.mapping = mapping
 
     @property
     def is_auto(self):
@@ -124,6 +163,8 @@ class Param(object):
 
     def to_argument(self, value):
         """Converts the widget's value into the argument passed to the joint."""
+        if self.mapping is not None:
+            return self.mapping[value]
         if self.kind == "int":
             value = int(round(value))
         elif self.kind == "float":
@@ -149,8 +190,8 @@ def toggle(name, label, default=False):
     return Param(name, label, "bool", default)
 
 
-def choice(name, label, choices, default=None):
-    return Param(name, label, "choice", default, choices=choices)
+def choice(name, label, choices, default=None, mapping=None):
+    return Param(name, label, "choice", default, choices=choices, mapping=mapping)
 
 
 TENON_SHAPES = [TenonShapeType.AUTOMATIC, TenonShapeType.SQUARE, TenonShapeType.ROUND, TenonShapeType.ROUNDED, TenonShapeType.RADIUS]
@@ -203,11 +244,39 @@ ROTATIONAL_TENON = [
     length("shape_radius", "Tip corner radius (radius tip)", 100.0, minimum=1.0),
     length("rotation_radius", "Rotation axis radius", 400.0, minimum=1.0),
     length("axis_offset", "Axis offset (above the start)", minimum=-150.0, maximum=150.0),
-    choice("profile", "Profile", [RotationalTenonProfile.PARALLEL, RotationalTenonProfile.CONICAL]),
-    length("start_width", "Start width (conical)", 300.0, minimum=1.0),
+    angle("taper_angle", "Taper angle (flanks off the arcs, at the tip)", 0.0, 15.0, default=0.0, step=0.5),
     choice("end_mill", "End mill", [EndMillType.FLAT, EndMillType.DOVETAIL]),
     angle("tool_angle", "Tool angle (dovetail)", 1.0, 30.0),
     length("tool_diameter", "Tool diameter (0 = not checked)", 100.0, default=0.0, zero_is_none=True),
+]
+
+# sections of a rotational lap, normalized: X from the floor's far end (0) to its near end, by the axis (1), Y across
+# the female beam. The rectangle is the joint's default, a plain lap with cylindrical walls; the others make
+# hyperboloid walls where their edges run at an angle to the axis, and split the walls into stretches A, B, ... at
+# their corners. Every one has some width at both ends of its Y, where the tongue joins the rest of the male beam
+SECTIONS = {
+    "Rectangle": None,
+    "Chevron": [[1.0, 0.0], [0.7113, 0.5], [1.0, 1.0], [0.2887, 1.0], [0.0, 0.5], [0.2887, 0.0]],
+    "Arrow, pointed at the hook": [[0.0, 0.0], [0.7, 0.0], [1.0, 0.5], [0.7, 1.0], [0.0, 1.0]],
+    "Swallowtail, notched at the far end": [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.3, 0.5]],
+    "Hexagon": [[0.25, 0.0], [0.75, 0.0], [1.0, 0.5], [0.75, 1.0], [0.25, 1.0], [0.0, 0.5]],
+    "Parallelogram": [[0.0, 0.0], [0.7, 0.0], [1.0, 1.0], [0.3, 1.0]],
+}
+
+RECTANGLE = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+
+# its choices grow by the sections read from a file, after a separator (see `JointExplorer.on_sections`); last in its
+# list, so that the outline of the section sits right below it
+SECTION = choice("section", "Section", list(SECTIONS), default="Rectangle", mapping=dict(SECTIONS))
+
+ROTATIONAL_LAP = [
+    length("rotation_radius", "Rotation axis radius (from the male centerline)", 300.0, minimum=10.0),
+    angle("angle", "Floor angle", -30.0, 45.0, default=15.0),
+    Param("cut_plane_bias", "Cut plane bias (floor depth)", "float", 0.5, 0.05, 1.0, 0.05),
+    toggle("flip_lap_side", "Flip lap side"),
+    toggle("flip_axis", "Flip axis (other side of the male beam)"),
+    angle("taper_angle", "Taper angle (walls off the arcs, at the floor)", 0.0, 15.0, default=0.0, step=0.5),
+    SECTION,
 ]
 
 
@@ -258,6 +327,12 @@ def about_the_rotation_axis(joint, away):
     if joint.return_angle is not None:
         max_angle = min(max_angle, joint.return_angle - 5.0)
     return {joint.main_beam: Swing(joint.rotation_axis, joint.rotation_radius, max_angle=max_angle)}
+
+
+def about_the_lap_axis(joint, away):
+    """Rotational lap: the male beam turns about the rotation axis, which runs along it on the female beam's lap face,
+    and swings out of the pocket. It stops a little past the turn which frees it."""
+    return {joint.male_beam: Swing(joint.rotation_axis, joint.rotation_radius, max_angle=joint.release_angle + 30.0)}
 
 
 def along_main_axis(joint, away):
@@ -389,6 +464,17 @@ JOINTS = [
     ),
     JointSpec("X-Lap", XLapJoint, "X", LAP, roles=AB, insertion=apart_from_the_lap),
     JointSpec("X-Notch", XNotchJoint, "X", beams={"offset": 120.0}, roles=("notch_beam", "solid_beam"), insertion=out_of_the_notch),
+    # the beams must cross at right angles, the male beam within the female beam's height: starts square, as in the
+    # Grasshopper definition the joint comes from
+    JointSpec(
+        "X-Rotational Lap",
+        XRotationalLapJoint,
+        "X",
+        ROTATIONAL_LAP,
+        beams={"main_width": 100.0, "main_height": 100.0, "cross_width": 100.0, "cross_height": 100.0, "angle": 90.0, "offset": 0.0},
+        roles=("male_beam", "female_beam"),
+        insertion=about_the_lap_axis,
+    ),
     JointSpec(
         "I-Simple Scarf",
         ISimpleScarf,
@@ -557,6 +643,20 @@ class ComboBox(BoundComponent):
         if not self._updating:
             self.on_value_changed(self.combo.itemData(index))
 
+    def set_items(self, items):
+        """Replaces the items, keeping the bound value selected, without calling the action."""
+        self._updating = True
+        try:
+            self.combo.clear()
+            for text, value in items:
+                if text is None:
+                    self.combo.insertSeparator(self.combo.count())
+                else:
+                    self.combo.addItem(text, value)
+        finally:
+            self._updating = False
+        self.sync_from_bound_object(self.get_attr())
+
     def sync_from_bound_object(self, value):
         self._updating = True
         try:
@@ -592,6 +692,146 @@ def heading(text):
 
 
 # ==========================================================================
+# Sections from a file
+# ==========================================================================
+
+
+def read_sections(path):
+    """The sections in a file, as (name, points) pairs in its order.
+
+    The file is JSON: ``{"sections": [{"name": "Chevron", "points": [[x, y], ...]}, ...]}``, as
+    ``examples/Grasshopper/rotational_lap_sections.py`` writes it, called from a Grasshopper component.
+
+    """
+    with open(path, encoding="utf-8") as stream:
+        data = json.load(stream)
+    sections = []
+    for entry in data["sections"]:
+        sections.append((str(entry["name"]), [[float(point[0]), float(point[1])] for point in entry["points"]]))
+    return sections
+
+
+class SectionFile(object):
+    """Watches a file of sections, and calls `loaded` with them when it is written, or `failed` with a message when it
+    can't be read.
+
+    Writers often replace a file instead of writing into it, which ends the watch on it: the folder is watched too, and
+    the file again whenever it is back. Bursts of changes are read once, when they have settled.
+
+    """
+
+    def __init__(self, path, loaded, failed):
+        self.path = os.path.abspath(path)
+        self.loaded = loaded
+        self.failed = failed
+        self.watcher = QFileSystemWatcher()
+        self.timer = QTimer()
+        self.timer.setSingleShot(True)
+        self.timer.setInterval(150)
+        self.timer.timeout.connect(self.load)
+        self.watcher.fileChanged.connect(self.timer.start)
+        self.watcher.directoryChanged.connect(self.timer.start)
+        self._watch()
+
+    @property
+    def name(self):
+        return os.path.basename(self.path)
+
+    def _watch(self):
+        watched = set(os.path.normcase(os.path.normpath(path)) for path in self.watcher.files() + self.watcher.directories())
+        for path, exists in ((os.path.dirname(self.path), os.path.isdir), (self.path, os.path.isfile)):
+            if exists(path) and os.path.normcase(path) not in watched:
+                self.watcher.addPath(path)
+
+    def load(self):
+        self._watch()
+        if not os.path.isfile(self.path):
+            self.failed("waiting for {}".format(self.path))
+            return
+        try:
+            sections = read_sections(self.path)
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as error:  # e.g. caught halfway through a write
+            self.failed("can't read {}: {}".format(self.name, error))
+            return
+        self.loaded(sections)
+
+
+class SectionCanvas(QWidget):
+    """Draws a section as the joint reads it: stretched to a square, X towards the hook on the right, Y along the male
+    beam upwards."""
+
+    def __init__(self):
+        super().__init__()
+        self.points = RECTANGLE
+        self.failed = False
+        self.setMinimumHeight(150)
+
+    def sizeHint(self):
+        return QSize(300, 150)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        text = self.palette().color(QPalette.WindowText)
+        font = painter.font()
+        font.setPointSizeF(8.0)
+        painter.setFont(font)
+
+        side = self.height() - 30.0
+        left, top = (self.width() - side) / 2.0, 6.0
+        pen = QPen(QColor("#999999"))
+        pen.setStyle(Qt.DashLine)
+        painter.setPen(pen)
+        painter.drawRect(QRectF(left, top, side, side))
+
+        xs, ys = [point[0] for point in self.points], [point[1] for point in self.points]
+        dx, dy = (max(xs) - min(xs)) or 1.0, (max(ys) - min(ys)) or 1.0
+        corners = [QPointF(left + side * (x - min(xs)) / dx, top + side * (1.0 - (y - min(ys)) / dy)) for x, y in zip(xs, ys)]
+        painter.setBrush(QColor(BEAM_COLORS[0].hex))
+        painter.setPen(QPen(QColor(ERROR_COLOR if self.failed else EDGE_COLOR.hex), 2.0 if self.failed else 1.5))
+        painter.drawPolygon(QPolygonF(corners))
+        painter.setBrush(QColor(EDGE_COLOR.hex))
+        for corner in corners:
+            painter.drawEllipse(corner, 2.0, 2.0)
+
+        painter.setPen(text)
+        below = QRectF(left - 60.0, top + side + 3.0, side + 120.0, 18.0)
+        painter.drawText(below, Qt.AlignLeft | Qt.AlignTop, "     far end")
+        painter.drawText(below, Qt.AlignRight | Qt.AlignTop, "hook, by the axis \u2192     ")
+        painter.save()
+        painter.translate(left - 6.0, top + side)
+        painter.rotate(-90.0)
+        painter.drawText(QRectF(0.0, -16.0, side, 16.0), Qt.AlignLeft | Qt.AlignBottom, "along the male beam \u2192")
+        painter.restore()
+        painter.end()
+
+
+class SectionPreview(Component):
+    """The outline of the section picked, and a line on where the sections come from."""
+
+    def __init__(self):
+        super().__init__()
+        self.widget = QWidget()
+        layout = QVBoxLayout()
+        layout.setContentsMargins(9, 2, 9, 6)
+        layout.setSpacing(2)
+        self.canvas = SectionCanvas()
+        layout.addWidget(self.canvas)
+        self.caption = QLabel()
+        self.caption.setWordWrap(True)
+        self.caption.setTextFormat(Qt.RichText)
+        self.caption.setStyleSheet("font-size: 11px;")
+        layout.addWidget(self.caption)
+        self.widget.setLayout(layout)
+
+    def show(self, points, failed, caption):
+        self.canvas.points = points or RECTANGLE
+        self.canvas.failed = failed
+        self.canvas.update()
+        self.caption.setText(caption)
+
+
+# ==========================================================================
 # The explorer
 # ==========================================================================
 
@@ -600,6 +840,11 @@ EDGE_COLOR = Color.from_hex("#4d4d4d")
 BLANK_COLOR = Color.from_hex("#bfbfbf")
 FASTENER_COLOR = Color.from_hex("#8c8c8c")
 AXIS_COLOR = Color.from_hex("#d6453d")
+# while the processings are shown, which lie in and behind the beams as much as beside them, the beams are drawn as
+# their edges only: this viewer pales whatever lies behind a see-through face almost to white
+PROCESSING_OPACITY = 1.0
+# none of them blue or orange, the colours of the beams' outlines
+PROCESSING_COLORS = [Color.from_hex(c) for c in ("#e15759", "#59a14f", "#b07aa1", "#76b7b2", "#edc948", "#ff9da7", "#9c755f", "#d37295", "#5b5ea6", "#9a9b3a")]
 ERROR_COLOR = "#e5533d"  # readable on the viewer's light and dark themes
 
 
@@ -612,22 +857,28 @@ class JointExplorer(object):
         The viewer to draw in.
     joint_name : str
         The name of the joint to start with.
+    sections_path : str, optional
+        A file of sections for the rotational lap to offer besides the presets, watched for changes.
 
     """
 
-    def __init__(self, viewer, joint_name):
+    def __init__(self, viewer, joint_name, sections_path=None):
         self.viewer = viewer
         self.state = {"joint": joint_name}
         self.beam_settings = {}
         self.joint_values = {}
         self.auto = set()  # names of the joint parameters left to the joint
-        self.display = {"explode": 120.0, "show_blanks": False, "show_centerlines": False}
+        self.display = {"explode": 120.0, "show_blanks": False, "show_centerlines": False, "show_processings": False}
         self.spec = None
         self.joint = None
         self.model = None
         self.layout = []
         self.objects = []  # (scene object, explode direction)
+        self.processings = {}  # per index of a beam: [(feature, color, pieces in model coordinates, error)]
         self.param_widgets = {}
+        self.section_preview = None
+        self.file_sections = {}  # name: points, of the sections read from `section_file`
+        self.section_note = ""
 
         self.rebuild_timer = QTimer()
         self.rebuild_timer.setSingleShot(True)
@@ -635,6 +886,10 @@ class JointExplorer(object):
         self.rebuild_timer.timeout.connect(self.rebuild)
 
         self._build_dock()
+        self.section_file = None
+        if sections_path:
+            self.section_file = SectionFile(sections_path, self.on_sections, self.on_sections_failed)
+            self.section_file.load()
         self.select_joint(joint_name)
 
     # ----------------------------------------------------------------------
@@ -667,7 +922,7 @@ class JointExplorer(object):
 
         dock.add(heading("Display"))
         dock.add(RangeSlider(self.display, "explode", title="Explode [mm]", min_val=0.0, max_val=400.0, step=5.0, action=self.on_explode, watch_interval=None))
-        for name, title in (("show_blanks", "Ghost uncut blanks"), ("show_centerlines", "Show centerlines")):
+        for name, title in (("show_blanks", "Ghost uncut blanks"), ("show_centerlines", "Show centerlines"), ("show_processings", "Show BTLx processings")):
             toggle_ = BooleanToggle(self.display, name, title=title, action=lambda component, value: self.rebuild())
             toggle_.stop_watching()
             dock.add(toggle_)
@@ -682,7 +937,7 @@ class JointExplorer(object):
             component.stop_watching()
             return component
         if param.kind == "choice":
-            return ComboBox(values, param.name, [(c, c) for c in param.choices], title=param.label, action=action)
+            return ComboBox(values, param.name, [(c, c) for c in param.choices], title=param.label, action=action)  # None, None: a separator
         return RangeSlider(values, param.name, title=param.label, min_val=param.minimum, max_val=param.maximum, step=param.step, action=action, watch_interval=None)
 
     def _fill(self, container, params, values, action):
@@ -742,6 +997,10 @@ class JointExplorer(object):
         self.joint_values = {}
         self.reset_joint_params(rebuild=False)
         self.param_widgets = self._fill(self.param_container, self.spec.params, self.joint_values, self.on_param_changed)
+        self.section_preview = None
+        if SECTION in self.spec.params:
+            self.section_preview = SectionPreview()
+            self.param_container.add(self.section_preview)
         if not self.spec.params:
             self.param_container.display_text("This joint has no parameters.")
         for param in self.spec.params:
@@ -766,6 +1025,48 @@ class JointExplorer(object):
             self.auto.discard(param.name)
             self._mark_auto(param)
         self.rebuild_timer.start()
+
+    def on_sections(self, sections):
+        """Offers the sections read from the file besides the presets, and shows the one that changed or is new, if
+        any: the one being drawn."""
+        named = {}
+        for name, points in sections:
+            unique, count = name, 1
+            while unique in SECTIONS or unique in named:
+                count += 1
+                unique = "{} ({})".format(name, count)
+            named[unique] = points
+        changed = [name for name, points in named.items() if self.file_sections.get(name) != points]
+        self.file_sections = named
+        SECTION.choices = list(SECTIONS) + ([None] + list(named) if named else [])
+        SECTION.mapping = dict(SECTIONS, **named)
+        SECTION.default = next(iter(named), "Rectangle")
+        self.section_note = "{} section(s) from <b>{}</b>, read at {}".format(len(named), self.section_file.name, time.strftime("%H:%M:%S"))
+        if self.spec is None or SECTION not in self.spec.params:
+            return  # picked up when the rotational lap is selected
+        widget = self.param_widgets[SECTION.name]
+        widget.set_items([(choice_, choice_) for choice_ in SECTION.choices])
+        current = self.joint_values[SECTION.name]
+        target = changed[0] if changed else (None if current in SECTION.mapping else SECTION.default)
+        if target is not None:
+            self.joint_values[SECTION.name] = target
+            self.auto.discard(SECTION.name)
+            widget.sync_from_bound_object(target)
+            self.rebuild_timer.start()
+        else:
+            self._show_section(failed=self.section_preview.canvas.failed)
+
+    def on_sections_failed(self, message):
+        self.section_note = '<span style="color:{}">{}</span>'.format(ERROR_COLOR, self._message(message))
+        if self.section_preview is not None:
+            self._show_section(failed=self.section_preview.canvas.failed)
+
+    def _show_section(self, failed):
+        if self.section_preview is None:
+            return
+        points = SECTION.mapping.get(self.joint_values.get(SECTION.name))
+        note = self.section_note or "Draw your own in Rhino: start the explorer with <tt>--sections &lt;file&gt;</tt>."
+        self.section_preview.show(points, failed, note)
 
     def on_explode(self, component, value):
         for obj, motion in self.objects:
@@ -805,11 +1106,36 @@ class JointExplorer(object):
             for beam in beams:
                 self.model.add_element(beam)
             geometries = [beam.geometry for beam in beams]
+        self.processings = self._processing_volumes(beams) if self.display["show_processings"] else {}
         elapsed = time.perf_counter() - start
 
         self._sync_auto_params()
         self._draw(beams, geometries)
         self._report(beams, errors, elapsed)
+
+    @staticmethod
+    def _processing_volumes(beams):
+        """What each feature of each beam removes when applied on its own to the uncut blank, in model coordinates.
+
+        That is the processing as the BTLx file has it: defined on the blank, independent of the others, which may cover
+        the same material. Applied in turn, as the beam's geometry is made, each would only remove what is left.
+
+        """
+        volumes = {}
+        index = 0
+        for beam_index, beam in enumerate(beams):
+            to_local = beam.transformation_to_local()
+            rows = volumes[beam_index] = []
+            for feature in beam.features:
+                color = PROCESSING_COLORS[index % len(PROCESSING_COLORS)]
+                index += 1
+                try:
+                    cut = feature.apply(Brep.from_box(beam.blank.transformed(to_local)), beam)
+                    pieces = Brep.from_boolean_difference(Brep.from_box(beam.blank.transformed(to_local)), cut)
+                    rows.append((feature, color, [piece.transformed(beam.modeltransformation) for piece in pieces], None))
+                except Exception as error:  # shown in the list of features
+                    rows.append((feature, color, [], error))
+        return volumes
 
     def _sync_auto_params(self):
         """Shows the values the joint picked for the "auto" parameters."""
@@ -870,16 +1196,35 @@ class JointExplorer(object):
         return [Line(axis.start - axis.direction * reach, axis.start + axis.direction * reach), circle.to_polyline(n=96)]
 
     def _draw(self, beams, geometries):
-        items = []
+        volumes, items = [], []
         motions = self.explode_motions(beams)
         for index, (beam, geometry, motion) in enumerate(zip(beams, geometries, motions)):
             name = self.spec.roles[index].replace("_", " ")
             color = BEAM_COLORS[index % len(BEAM_COLORS)]
-            items.append((geometry, motion, dict(name=name, facecolor=color, linecolor=EDGE_COLOR, show_points=False)))
+            outline = bool(self.processings)
+            items.append(
+                (
+                    geometry,
+                    motion,
+                    dict(
+                        name=name,
+                        facecolor=color,
+                        linecolor=color.darkened(30) if outline else EDGE_COLOR,
+                        show_faces=not outline,
+                        linewidth=2 if outline else 1,
+                        show_points=False,
+                    ),
+                )
+            )
             if self.display["show_blanks"]:
                 items.append((beam.blank, motion, dict(name=name + " blank", facecolor=BLANK_COLOR, linecolor=BLANK_COLOR, opacity=0.2, show_points=False)))
             if self.display["show_centerlines"]:
                 items.append((beam.centerline, motion, dict(name=name + " centerline", linecolor=Color.red(), linewidth=2)))
+            for feature, volume_color, pieces, _ in self.processings.get(index, []):
+                label = "{} {}".format(name, self._feature_label(feature))
+                kwargs = dict(name=label, facecolor=volume_color, linecolor=volume_color.darkened(40), linewidth=2, opacity=PROCESSING_OPACITY, show_points=False)
+                volumes.extend((piece, motion, kwargs) for piece in pieces)
+        items = volumes + items
         still = Slide(Vector(0, 0, 0))
         for geometry in self._fasteners():
             items.append((geometry, still, dict(name="fastener", facecolor=FASTENER_COLOR, show_lines=False, show_points=False)))
@@ -909,18 +1254,40 @@ class JointExplorer(object):
         for index, beam in enumerate(beams):
             color = BEAM_COLORS[index % len(BEAM_COLORS)].hex
             role = self.spec.roles[index].replace("_", " ")
-            features = ", ".join(type(feature).__name__.replace("Proxy", "") for feature in beam.features) or "no features"
-            lines.append('<span style="color:{}">&#9632;</span> <b>{}</b>: {}'.format(color, role, features))
+            processings = self.processings.get(index)
+            if processings is None:
+                features = ", ".join(self._feature_label(feature) for feature in beam.features) or "no features"
+                lines.append('<span style="color:{}">&#9632;</span> <b>{}</b>: {}'.format(color, role, features))
+            else:  # one per line, in the colour of its volume
+                lines.append('<span style="color:{}">&#9632;</span> <b>{}</b>:{}'.format(color, role, "" if processings else " no features"))
+                for feature, volume_color, pieces, error in processings:
+                    note = ""
+                    if error is not None:
+                        note = ' <span style="color:{}">(not shown: {})</span>'.format(ERROR_COLOR, self._message(error))
+                    elif not pieces:
+                        note = " (removes nothing from the blank)"
+                    lines.append('&nbsp;&nbsp;&nbsp;<span style="color:{}">&#9632;</span> {}{}'.format(volume_color.hex, self._feature_label(feature), note))
             # features that fail to apply don't raise, the beam keeps them in `debug_info` and is drawn without them
             for error in beam.debug_info:
                 skipped += 1
                 lines.append('<span style="color:{}">&nbsp;&nbsp;&nbsp;not applied: {}</span>'.format(ERROR_COLOR, self._message(error)))
         for error in errors:
             lines.append('<span style="color:{}"><b>{}</b>: {}</span>'.format(ERROR_COLOR, type(error).__name__, self._message(error)))
+        release = getattr(self.joint, "release_angle", None) if self.joint is not None and not errors else None
+        if release is not None:
+            lines.append("released after turning {:.1f}&deg; about the rotation axis".format(release))
         self.info.text = "<br>".join(lines)
+        self._show_section(failed=bool(errors))
         problems = len(errors) + skipped
         status = "{} problem(s)".format(problems) if problems else "ok"
         self.status("{}: {}  |  rebuilt in {:.0f} ms".format(self.spec.name, status, elapsed * 1000))
+
+    @staticmethod
+    def _feature_label(feature):
+        """The type of a feature, and its name if it has one of its own (e.g. the face of a joint it makes)."""
+        label = type(feature).__name__.replace("Proxy", "")
+        name = getattr(feature, "name", None)
+        return "{} ({})".format(label, name) if name and name != label else label
 
     @staticmethod
     def _message(error):
@@ -988,5 +1355,11 @@ if __name__ == "__main__":
     viewer.renderer.camera.target = [0.0, 0.0, 0.0]
     viewer.renderer.camera.pandelta = 0.05
 
-    explorer = JointExplorer(viewer, "T-Dovetail")
+    parser = argparse.ArgumentParser(description="Pick a joint type and play with its design parameters.")
+    parser.add_argument("joint", nargs="?", help='the joint to start with, as named in the dropdown, e.g. "X-Rotational Lap"')
+    parser.add_argument("--sections", help="a JSON file of sections for the rotational lap, watched for changes")
+    arguments = parser.parse_args()
+    joint = arguments.joint or ("X-Rotational Lap" if arguments.sections else "T-Dovetail")
+
+    explorer = JointExplorer(viewer, joint, sections_path=arguments.sections)
     viewer.show()

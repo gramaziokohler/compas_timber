@@ -98,14 +98,13 @@ docstring (`help(TRotationalTenonMortiseJoint)`) for the details.
 | `start_depth` | Depth below the main beam's face at which the tenon starts. | 0 (flush) |
 | `rotation` | 0 or 180: which of the main beam's faces (top or bottom) the tenon starts from, and so which face of the cross beam the joint goes together from. | the side needing the least turn; if alike, from above |
 | `length` | How deep the tenon reaches into the cross beam, along the main beam. | 3/4 of the cross beam's depth where deepest |
-| `width` | Width of the tenon across its arcs (at its tip for a conical profile). | half the main beam's width |
+| `width` | Width of the tenon across its arcs (at its tip with a `taper_angle`). | half the main beam's width |
 | `height` | How far below its start the tenon reaches. | hooks the tip 45° around the axis |
 | `tenon_shape` | Tip shape: `TenonShapeType.ROUND`, `SQUARE` or `RADIUS`. | ROUND |
 | `shape_radius` | Corner radius of a `RADIUS` tip. | half `tool_diameter`, or `width / 4` |
 | `rotation_radius` | Distance from the axis to the tenon's centerline: how tightly it curves. | the main beam's width |
 | `axis_offset` | How far the axis lies above the start of the tenon. Positive raises it out of the main beam. | 0 |
-| `profile` | `RotationalTenonProfile.PARALLEL` (equally wide all along) or `CONICAL` (tapers from `start_width` to `width`, both flanks moved off the axis). | PARALLEL |
-| `start_width` | Width of a conical tenon where it starts. | 1.5 × `width` |
+| `taper_angle` | How far both flanks turn off the arcs about the axis where they meet the tip, in degrees: the tenon widens towards its start, has play as it swings in and seats only at the end of the turn. The same parameter as for `XRotationalLapJoint`, and the rotational counterpart of `TDovetailJoint`'s `cone_angle`. | 0 (arcs about the axis) |
 | `end_mill` | `EndMillType.FLAT` (walls square to the shoulder) or `DOVETAIL` (walls inclined by `tool_angle`, which also locks the main beam against being pulled back along its axis). | FLAT |
 | `tool_angle` | Angle of the dovetail end mill, in degrees. | 15 |
 | `tool_diameter` | Diameter of the end mill cutting the mortise. If given, the joint reports a mortise narrower than it, and tip corners tighter than it (a `SQUARE` tip cannot be milled at all). | not checked |
@@ -113,6 +112,7 @@ docstring (`help(TRotationalTenonMortiseJoint)`) for the details.
 Once processed, the joint also gives:
 
 * `rotation_axis`: the line the main beam turns about. Turning by a positive angle about it swings the tenon out.
+* `start_width`: how wide the tenon is where it starts: `width`, or more with a `taper_angle`.
 * `release_angle`: the turn, in degrees, which brings the tenon all the way out of the cross beam.
 * `return_angle`: the turn at which the tenon, swung on past `release_angle`, would come round to the cross beam again
   (None if it never does).
@@ -139,7 +139,8 @@ common ones:
 | The tenon reaches out of the main beam's opposite face | make `start_depth` or `height` smaller |
 | The tenon cannot be swung out of the cross beam | use a smaller `start_depth`, a larger `axis_offset` or `rotation_radius`, or the other `rotation` |
 | For a main beam at an angle, the rotation axis must lie at or above the cross beam's face | raise the axis with `axis_offset` by the amount given |
-| The tenon does not reach into the cross beam on the side of the obtuse angle | make `length` larger than the value given (for a dovetail, a smaller `tool_angle` or `start_width` may then be needed) |
+| The tenon does not reach into the cross beam on the side of the obtuse angle | make `length` larger than the value given (for a dovetail, a smaller `tool_angle` or `taper_angle` may then be needed) |
+| The flanks cannot turn ... degrees off the arcs about the rotation axis | make `taper_angle` at most the value given |
 | The mortise is narrower than the end mill | make the tenon wider or use a smaller tool |
 | The beams must lie in one plane | the main beam is tilted out of the plane of both beams: this joint cannot connect them |
 

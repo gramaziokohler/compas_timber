@@ -1,6 +1,7 @@
 import math
 import os
 import uuid
+import warnings
 import xml.dom.minidom as MD
 import xml.etree.ElementTree as ET
 from abc import ABC
@@ -27,8 +28,11 @@ from compas.geometry import Polyline
 from compas.geometry import Transformation
 from compas.geometry import Vector
 from compas.geometry import angle_vectors
+from compas.plugins import PluginNotInstalledError
 from compas.tolerance import TOL
+from compas_brep import Brep
 from compas_brep.curves import NurbsCurve
+from compas_brep.errors import BrepError
 
 import compas_timber
 from compas_timber.errors import BTLxProcessingError
@@ -339,8 +343,9 @@ class BTLxWriter(object):
         processing_params = processing.params
         params_dict = processing_params.as_dict()
 
+        # the tag is the type of the processing, while its Name attribute may carry a label of its own
         processing_element = ET.Element(
-            processing_params.header_attributes["Name"],
+            processing.PROCESSING_NAME,
             processing_params.header_attributes,
         )
 
@@ -863,6 +868,9 @@ class BTLxProcessing(Data, ABC):
         If True, the processing creates a counter sink. Only used by specific processing types.
     tool_position : :class:`~compas_timber.fabrication.AlignmentType`
         The position of the tool relative to the beam. Can be 'left', 'center', or 'right'. Only used by specific processing types.
+    name : str, optional
+        A label of the processing, e.g. the face of a joint it makes, written as its ``Name`` in BTLx. If None,
+        ``PROCESSING_NAME`` is written instead.
     PROCESSING_NAME : str
         The name of the process.
     ATTRIBUTE_MAP : dict
@@ -890,7 +898,10 @@ class BTLxProcessing(Data, ABC):
 
     @property
     def __data__(self):
-        return {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        if self._name is not None:
+            data["name"] = self._name
+        return data
 
     def __init__(self, ref_side_index=None, priority=0, process_id=0, tool_id=None, counter_sink=None, tool_position=None, name=None, process=None, is_joinery=True):
         super(BTLxProcessing, self).__init__()
@@ -944,6 +955,12 @@ class BTLxProcessing(Data, ABC):
     @property
     def name(self):
         return self._name
+
+    @name.setter
+    def name(self, value):
+        # a label of this processing, such as the face of a joint it makes. It is written as the Name attribute of the
+        # processing in BTLx, which is otherwise the processing's type
+        self._name = value
 
     @property
     def process(self):
@@ -1027,7 +1044,7 @@ class BTLxProcessingParams(object):
     @property
     def header_attributes(self):
         result = OrderedDict()
-        result["Name"] = self._instance.PROCESSING_NAME
+        result["Name"] = self._instance.name or self._instance.PROCESSING_NAME
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
         result["ProcessID"] = str(self._instance.process_id)
@@ -1888,13 +1905,36 @@ class NurbsContour(Data):
     def to_brep(self):
         """Convert the contour to a COMPAS Brep object.
 
+        The NURBS segments are kept exact: the contour bounds a planar face, which is extruded straight down by the
+        depth. Walls inclined by `inclination`, and backends which can't make a face from curves, fall back on the
+        solid of the tessellated polyline, as :meth:`to_contour` gives it. Like that of a :class:`Contour`, the solid
+        reaches a little above and below the contour, so that it cuts through the faces it ends at.
+
         Returns
         -------
         :class:`~compas.geometry.Brep`
-            The brep representation of the contour, generated from its tessellated polyline.
+            The brep representation of the contour.
 
         """
+        if all(TOL.is_zero(angle) for angle in self.inclination):
+            try:
+                return self._extruded()
+            except (NotImplementedError, TypeError, ValueError, RuntimeError, AttributeError, PluginNotInstalledError, BrepError):
+                pass  # e.g. a backend which makes faces from polylines only, or a curve crossing itself
         return self.to_contour().to_brep()
+
+    def _extruded(self):
+        curves = [segment if isinstance(segment, NurbsCurve) else NurbsCurve.from_line(segment) for segment in self.segments]
+        face = Brep.from_curves(curves)
+        face.translate([0, 0, 0.001])
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="cap_ends parameter is not implemented")
+            solid = Brep.from_extrusion(face.faces[0], Vector(0, 0, -self.depth - 0.002))
+        if not solid.is_solid:
+            raise ValueError("The contour doesn't bound one face.")
+        if TOL.is_negative(solid.volume):
+            solid.flip()
+        return solid
 
     def scale(self, factor: float) -> None:
         """Scale the contour by a given factor.

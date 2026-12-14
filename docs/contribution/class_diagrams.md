@@ -434,8 +434,7 @@ classDiagram
          +shape_radius : float
          +rotation_radius : float
          +axis_offset : float
-         +profile : str
-         +start_width : float
+         +taper_angle : float
          +end_mill : str
          +tool_angle : float
          +tool_diameter : float
@@ -443,8 +442,26 @@ classDiagram
          +main_beam : Beam
          +cross_beam : Beam
          +rotation_axis : Line
+         +start_width : float
          +release_angle : float
          +return_angle : float
+      }
+
+      class XRotationalLapJoint {
+         +SUPPORTED_TOPOLOGY = TOPO_X
+         +rotation_radius : float
+         +angle : float
+         +cut_plane_bias : float
+         +flip_lap_side : bool
+         +flip_axis : bool
+         +section : list
+         +taper_angle : float
+         +features : list
+         +male_beam : Beam
+         +female_beam : Beam
+         +female_lap_side_index : int
+         +rotation_axis : Line
+         +release_angle : float
       }
 
       class ISimpleScarf {
@@ -558,6 +575,7 @@ classDiagram
       MortiseTenonJoint <|-- LTenonMortiseJoint
       MortiseTenonJoint <|-- TOliGinaJoint
       Joint <|-- TRotationalTenonMortiseJoint
+      Joint <|-- XRotationalLapJoint
       Joint <|-- ISimpleScarf
       Joint <|-- XNotchJoint
       Joint <|-- PlateJoint
@@ -994,6 +1012,16 @@ classDiagram
          +scale(factor)
       }
 
+      class FreeSurface {
+         +surface : NurbsSurface
+         +tool_id : int
+         +tessellation_count : int
+         +from_surface_and_element(surface, element, ref_side_index, **kwargs)
+         +apply(geometry, element)
+         +to_brep()
+         +scale(factor)
+      }
+
       class Text {
          +start_x : float
          +start_y : float
@@ -1092,6 +1120,7 @@ classDiagram
       BTLxProcessing <|-- FrenchRidgeLap
       BTLxProcessing <|-- SimpleScarf
       BTLxProcessing <|-- FreeContour
+      BTLxProcessing <|-- FreeSurface
       BTLxProcessing <|-- Text
       BTLxProcessing <|-- LongitudinalCut
 
