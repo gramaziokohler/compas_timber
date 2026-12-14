@@ -9,7 +9,7 @@ BTLx processings are machining operations that can be applied to timber elements
 
 ### 1. Identify the BTLx Processing and Parameters
 
-First, identify the specific BTLx processing you want to implement from the official BTLx specification: https://design2machine.com/btlx/btlx_2_3_0.pdf
+First, identify the specific BTLx processing you want to implement from the official BTLx specification: https://design2machine.com/btlx/BTLx_2_4_0.pdf
 
 Study the processing definition to understand:
 

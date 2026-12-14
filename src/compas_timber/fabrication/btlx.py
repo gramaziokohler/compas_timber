@@ -54,12 +54,12 @@ class BTLxWriter(object):
     FILE_ATTRIBUTES = OrderedDict(
         [
             ("xmlns", "https://www.design2machine.com"),
-            ("Version", "2.0.0"),
+            ("Version", "2.4.0"),
             ("Language", "en"),
             ("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
             (
                 "xsi:schemaLocation",
-                "https://www.design2machine.com https://www.design2machine.com/btlx/btlx_2_0_0.xsd",
+                "https://www.design2machine.com https://www.design2machine.com/btlx/BTLx_2_4_0.xsd",
             ),
         ]
     )

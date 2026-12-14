@@ -897,3 +897,8 @@ def test_btlx_reader_processing_instantiation_error():
     assert len(reader.errors) > 0
     # Error should reference the JackRafterCut processing type
     assert any("JackRafterCut" in (e.processing_type or "") for e in reader.errors)
+
+
+def test_writer_writes_btlx_2_4_0():
+    assert BTLxWriter.FILE_ATTRIBUTES["Version"] == "2.4.0"
+    assert BTLxWriter.FILE_ATTRIBUTES["xsi:schemaLocation"].endswith("BTLx_2_4_0.xsd")
