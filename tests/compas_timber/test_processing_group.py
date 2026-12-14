@@ -7,6 +7,7 @@ from compas.tolerance import Tolerance
 from compas_timber.btlx import BTLxReader
 from compas_timber.elements import Beam
 from compas_timber.fabrication import BTLxWriter
+from compas_timber.fabrication import Drilling
 from compas_timber.fabrication import JackRafterCut
 from compas_timber.fabrication import OrientationType
 from compas_timber.fabrication import ProcessingGroup
@@ -79,6 +80,22 @@ def test_writer_scales_the_group_subprocessings_once():
     element = _writer("M")._create_processing(group)
 
     assert element.find("Processings/JackRafterCut/StartX").text == "100.000"
+
+
+def test_group_add_subprocessing_appends(group):
+    drilling = Drilling(start_x=50.0)
+
+    group.add_subprocessing(drilling)
+
+    assert group.subprocessings[-1] is drilling and len(group.subprocessings) == 3
+
+
+def test_only_a_group_holds_subprocessings():
+    cut = JackRafterCut(OrientationType.START, start_x=100.0)
+
+    with pytest.raises(AttributeError):
+        cut.add_subprocessing(Drilling(start_x=50.0))
+    assert not hasattr(cut, "subprocessings")
 
 
 def test_writer_part_contains_the_group(group, beam):

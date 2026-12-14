@@ -307,7 +307,7 @@ class BTLxWriter(object):
         assert self._tolerance
         # taken before scaling: each subprocessing is scaled when its own element is created
         is_group = isinstance(processing, ProcessingGroup)
-        subprocessings = processing.subprocessings
+        subprocessings = processing.subprocessings if is_group else []
         if is_group and not subprocessings:
             raise ValueError("The ProcessingGroup '{}' has no subprocessings, BTLx requires at least one.".format(processing.name))
 
@@ -344,9 +344,9 @@ class BTLxWriter(object):
             processing_element.append(param)
 
         if subprocessings:  # TODO: expose this in Params as well so this logic only interacts with it
-            parent = ET.SubElement(processing_element, "Processings") if is_group else processing_element
+            subprocessings_element = ET.SubElement(processing_element, "Processings")
             for subprocessing in subprocessings:
-                parent.append(self._create_processing(subprocessing))
+                subprocessings_element.append(self._create_processing(subprocessing))
         return processing_element
 
     def _element_from_complex_param(self, param):
@@ -872,7 +872,6 @@ class BTLxProcessing(Data, ABC):
         self._priority = priority
         self._process_id = process_id
         self.ref_side_index = ref_side_index or 0
-        self.subprocessings = None
         self._is_joinery = is_joinery
         self._name = name
         self._process = process
@@ -955,12 +954,6 @@ class BTLxProcessing(Data, ABC):
     @property
     def params(self):
         return BTLxProcessingParams(self)
-
-    def add_subprocessing(self, subprocessing):
-        """Add a nested subprocessing."""
-        if not self.subprocessings:
-            self.subprocessings = []
-        self.subprocessings.append(subprocessing)
 
     def scaled(self, factor):
         """Returns a new instance of the processing with the parameters scaled by a given factor.
@@ -1080,6 +1073,26 @@ class ProcessingGroup(BTLxProcessing):
                 message = "Failed to apply subprocessing {} ({}) of the {}: {}".format(index, subprocessing.PROCESSING_NAME, self.name, ex.message)
                 raise FeatureApplicationError(ex.feature_geometry, ex.element_geometry, message) from ex
         return geometry
+
+    def add_subprocessing(self, subprocessing: BTLxProcessing) -> None:
+        """Add a subprocessing to the end of this group.
+
+        Parameters
+        ----------
+        subprocessing : :class:`~compas_timber.fabrication.BTLxProcessing`
+            The processing to add. Its parameters refer to the element, not to the group.
+
+        Examples
+        --------
+        >>> from compas_timber.fabrication import JackRafterCut
+        >>> from compas_timber.fabrication import ProcessingGroup
+        >>> group = ProcessingGroup(name="Trim")
+        >>> group.add_subprocessing(JackRafterCut(start_x=100.0))
+        >>> len(group.subprocessings)
+        1
+
+        """
+        self.subprocessings.append(subprocessing)
 
     def scale(self, factor: float) -> None:
         """Scale the subprocessings of this group by a given factor.

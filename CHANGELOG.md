@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `BTLxWriter` writes BTLx 2.4.0 (was 2.0.0), the first version after 2.2.0 in which a `ProcessingGroup` is valid. A receiver which only accepts BTLx 2.0 or 2.1 may refuse the files.
 * `BTLxReader` reads each processing element as the class which declares its `PROCESSING_NAME`: a subclass which only inherits it (e.g. a `ProcessingGroup` subclass) is read back as its parent, no longer as itself.
 * Removed `get_leaf_subclasses` from `compas_timber.utils`.
+* Removed `subprocessings` and `add_subprocessing()` from `BTLxProcessing`: only a `ProcessingGroup` holds subprocessings. Any other processing nested them without the `<Processings>` wrapper the schema requires, so the BTLx was invalid.
 
 ### Added
 * Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
