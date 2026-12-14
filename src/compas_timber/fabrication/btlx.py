@@ -302,7 +302,7 @@ class BTLxWriter(object):
         params_dict = processing_params.as_dict()
 
         processing_element = ET.Element(
-            processing_params.header_attributes["Name"],
+            processing.PROCESSING_NAME,
             processing_params.header_attributes,
         )
 
@@ -900,6 +900,11 @@ class BTLxProcessing(Data, ABC):
     def name(self):
         return self._name
 
+    @name.setter
+    def name(self, name):
+        # compas.data.Data serializes the name (``_name``) and sets it after deserialization
+        self._name = name
+
     @property
     def process(self):
         return self._process
@@ -982,7 +987,7 @@ class BTLxProcessingParams(object):
     @property
     def header_attributes(self):
         result = OrderedDict()
-        result["Name"] = self._instance.PROCESSING_NAME
+        result["Name"] = self._instance.name or self._instance.PROCESSING_NAME
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
         result["ProcessID"] = str(self._instance.process_id)

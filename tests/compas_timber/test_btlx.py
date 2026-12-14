@@ -2,7 +2,9 @@ import os
 import pytest
 from unittest.mock import patch
 
+from compas.data import json_dumps
 from compas.data import json_load
+from compas.data import json_loads
 from compas.tolerance import Tolerance
 from compas.geometry import Frame
 from compas.geometry import Point
@@ -902,3 +904,19 @@ def test_btlx_reader_processing_instantiation_error():
 def test_writer_writes_btlx_2_4_0():
     assert BTLxWriter.FILE_ATTRIBUTES["Version"] == "2.4.0"
     assert BTLxWriter.FILE_ATTRIBUTES["xsi:schemaLocation"].endswith("BTLx_2_4_0.xsd")
+
+
+def test_processing_name_is_written_as_its_name_header():
+    writer = BTLxWriter()
+    writer._tolerance = Tolerance(unit="MM")
+
+    element = writer._create_processing(JackRafterCut(OrientationType.START, start_x=100.0, name="Trim"))
+
+    assert element.tag == "JackRafterCut"
+    assert element.attrib["Name"] == "Trim"
+
+
+def test_processing_name_survives_serialization():
+    restored = json_loads(json_dumps(JackRafterCut(OrientationType.START, start_x=100.0, name="Trim")))
+
+    assert restored.name == "Trim"
