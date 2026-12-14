@@ -1176,7 +1176,8 @@ class ProcessingGroup(BTLxProcessing):
         Raises
         ------
         :class:`~compas_timber.errors.FeatureApplicationError`
-            If one of the subprocessings cannot be applied. Then none of the group is applied: a group is made as a whole.
+            If one of the subprocessings cannot be applied. It names the subprocessing which failed. Then none of the
+            group is applied: a group is made as a whole, and the given geometry is left as it was.
 
         Returns
         -------
@@ -1184,13 +1185,16 @@ class ProcessingGroup(BTLxProcessing):
             The resulting geometry.
 
         """
+        # on a copy: some processings change the geometry they are given (e.g. a DoubleCut trims it in place), so a
+        # failing subprocessing would otherwise leave some of those before it applied, depending on their type
+        result = geometry.copy()
         for index, subprocessing in enumerate(self.subprocessings):
             try:
-                geometry = subprocessing.apply(geometry, element)
+                result = subprocessing.apply(result, element)
             except FeatureApplicationError as ex:
                 message = "Failed to apply subprocessing {} ({}) of the {}: {}".format(index, subprocessing.PROCESSING_NAME, self.name, ex.message)
                 raise FeatureApplicationError(ex.feature_geometry, ex.element_geometry, message) from ex
-        return geometry
+        return result
 
     def add_subprocessing(self, subprocessing: BTLxProcessing) -> None:
         """Add a subprocessing to the end of this group.

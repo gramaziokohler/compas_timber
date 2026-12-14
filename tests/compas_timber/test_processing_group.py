@@ -28,6 +28,24 @@ def group():
     return ProcessingGroup("Cuts", [cut_a, cut_b])
 
 
+class _Geometry(object):
+    """A stand-in for a Brep: it records the cuts made on it, in place, as a DoubleCut trims a Brep."""
+
+    def __init__(self, cuts=()):
+        self.cuts = list(cuts)
+
+    def copy(self):
+        return _Geometry(self.cuts)
+
+
+def _cutting(name):
+    def apply(geometry, element):
+        geometry.cuts.append(name)
+        return geometry
+
+    return apply
+
+
 def _writer(unit="MM"):
     writer = BTLxWriter()
     writer._tolerance = Tolerance(unit=unit)
@@ -55,12 +73,29 @@ def test_group_scale_scales_its_subprocessings(group):
 
 
 def test_group_applies_its_subprocessings_in_order(group, beam, mocker):
-    calls = []
-    for p in group.subprocessings:
-        mocker.patch.object(p, "apply", side_effect=lambda geometry, element, p=p: calls.append(p) or geometry + 1)
+    first, second = group.subprocessings
+    mocker.patch.object(first, "apply", side_effect=_cutting("first"))
+    mocker.patch.object(second, "apply", side_effect=_cutting("second"))
+    geometry = _Geometry()
 
-    assert group.apply(0, beam) == 2
-    assert calls == group.subprocessings
+    result = group.apply(geometry, beam)
+
+    assert result.cuts == ["first", "second"]
+    assert geometry.cuts == []  # applied to a copy
+
+
+def test_group_applies_none_of_its_subprocessings_if_one_fails(group, beam, mocker):
+    from compas_timber.errors import FeatureApplicationError
+
+    first, second = group.subprocessings
+    mocker.patch.object(first, "apply", side_effect=_cutting("first"))  # changes the geometry in place
+    mocker.patch.object(second, "apply", side_effect=FeatureApplicationError("plane", "element", "no intersection"))
+    geometry = _Geometry()
+
+    with pytest.raises(FeatureApplicationError):
+        group.apply(geometry, beam)
+
+    assert geometry.cuts == []
 
 
 def test_writer_wraps_the_group_subprocessings(group):
