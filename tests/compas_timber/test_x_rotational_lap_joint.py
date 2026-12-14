@@ -371,7 +371,7 @@ def test_walls_of_a_plain_lap_are_exact_cylinders_about_their_centres(name, requ
     for feature in surfaces:
         floor_end, center = walls[feature.name]
         axis = wall_axis(joint, center)
-        surface = feature.surface.transformed(male.ref_sides[feature.ref_side_index].to_transformation())
+        surface = feature.surface.to_surface().transformed(male.ref_sides[feature.ref_side_index].to_transformation())
         radius = math.hypot(floor_end[0] - center[0], floor_end[1] - center[1])
         for u in (0.0, 0.3, 0.7, 1.0):
             for v in (0.0, 0.5, 1.0):

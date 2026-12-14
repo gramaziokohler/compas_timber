@@ -1012,13 +1012,17 @@ classDiagram
          +scale(factor)
       }
 
-      class FreeSurface {
-         +surface : NurbsSurface
-         +tool_id : int
-         +tessellation_count : int
-         +from_surface_and_element(surface, element, ref_side_index, **kwargs)
+      class ParametricProcessing {
+         +volumes_from_params_and_element(element)
          +apply(geometry, element)
-         +to_brep()
+         +scale(factor)
+      }
+
+      class FreeSurface {
+         +surface : NurbsPatch
+         +TESSELLATION_COUNT : int
+         +from_surface_and_element(surface, element, ref_side_index=0, **kwargs)
+         +volumes_from_params_and_element(element)
          +scale(factor)
       }
 
@@ -1120,7 +1124,8 @@ classDiagram
       BTLxProcessing <|-- FrenchRidgeLap
       BTLxProcessing <|-- SimpleScarf
       BTLxProcessing <|-- FreeContour
-      BTLxProcessing <|-- FreeSurface
+      BTLxProcessing <|-- ParametricProcessing
+      ParametricProcessing <|-- FreeSurface
       BTLxProcessing <|-- Text
       BTLxProcessing <|-- LongitudinalCut
 

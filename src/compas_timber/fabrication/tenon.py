@@ -567,7 +567,9 @@ class Tenon(BTLxProcessing):
             tenon_volume = Brep.from_box(tenon_box)
         else:
             try:
-                tenon_volume = brep_from_box_with_rounded_corners(tenon_box, self.shape_radius)
+                # half the smaller side rounds the cross-section into a stadium, the schema's default; a larger radius is clamped to it
+                radius = min(self.shape_radius, 0.5 * min(tenon_box.xsize, tenon_box.ysize))
+                tenon_volume = brep_from_box_with_rounded_corners(tenon_box, radius)
             except Exception as e:
                 # tenon_box is in model space, geometry is local
                 raise FeatureApplicationError(

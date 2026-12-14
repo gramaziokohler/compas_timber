@@ -446,7 +446,9 @@ class Mortise(BTLxProcessing):
             mortise_volume = Brep.from_box(mortise_box)
         else:
             try:
-                mortise_volume = brep_from_box_with_rounded_corners(mortise_box, self.shape_radius)
+                # half the smaller side rounds the cross-section into a stadium, the schema's default; a larger radius is clamped to it
+                radius = min(self.shape_radius, 0.5 * min(mortise_box.xsize, mortise_box.ysize))
+                mortise_volume = brep_from_box_with_rounded_corners(mortise_box, radius)
             except Exception as e:
                 # mortise_box is in model space, geometry is local
                 raise FeatureApplicationError(

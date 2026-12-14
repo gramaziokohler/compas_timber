@@ -160,6 +160,7 @@ plugins:
 nav:
   - Home: index.md
   - Installation: installation.md
+  - BTLx Processings: btlx_processings.md
   - Guides:
       - T-Rotational Tenon Mortise: guides/t_rotational_tenon_mortise.md
   - API Reference:

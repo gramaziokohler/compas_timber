@@ -309,3 +309,13 @@ def test_dual_contour_scaled_scales_both_contours():
     assert scaled.associated_contour.points[1] == Point(100, 0, -30)
     assert scaled.depth_bounded is True
     assert contour.principal_contour.points[1] == Point(0.1, 0, 0)  # the original is left alone
+
+
+def test_dual_contour_scale_scales_both_contours():
+    contour = DualContour(Polyline([[1.0, 0.0, 0.0], [2.0, 0.0, 0.0]]), Polyline([[1.0, 0.0, 1.0], [2.0, 0.0, 1.0]]))
+
+    scaled = contour.scaled(1000.0)
+
+    assert scaled.principal_contour[1].x == 2000.0
+    assert scaled.associated_contour[1].z == 1000.0
+    assert contour.principal_contour[1].x == 2.0

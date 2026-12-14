@@ -16,11 +16,20 @@ from compas_timber.errors import BTLxParsingError
 from compas_timber.fabrication import BTLxProcessing
 from compas_timber.fabrication import Contour
 from compas_timber.fabrication import DualContour
+from compas_timber.fabrication import InsertionPattern
+from compas_timber.fabrication import InsertionPatterns
 from compas_timber.fabrication import NurbsContour
 from compas_timber.fabrication import nurbs_curve_from_btlx
-from compas_timber.fabrication import nurbs_surface_from_btlx
+from compas_timber.fabrication.containers import frame_from_xml
 from compas_timber.model import TimberModel
-from compas_timber.utils import get_leaf_subclasses
+
+
+def _concrete_processings(cls):
+    """Yields the subclasses of `cls` with a processing name. These can have subclasses of their own, e.g. House is a Tenon."""
+    for subclass in cls.__subclasses__():
+        if isinstance(subclass.PROCESSING_NAME, str):
+            yield subclass
+        yield from _concrete_processings(subclass)
 
 
 class BTLxReader(object):
@@ -45,7 +54,7 @@ class BTLxReader(object):
 
     def __init__(self):
         self._errors = []
-        self._processing_types = {cls.PROCESSING_NAME: cls for cls in get_leaf_subclasses(BTLxProcessing)}
+        self._processing_types = {cls.PROCESSING_NAME: cls for cls in _concrete_processings(BTLxProcessing)}
 
     @property
     def errors(self):
@@ -230,23 +239,37 @@ class BTLxReader(object):
         for xml_attr_name, xml_attr_value in processing_elem.attrib.items():
             if xml_attr_name in header_attribute_map:
                 python_name, type_info = header_attribute_map[xml_attr_name]
+                if python_name == "name" and xml_attr_value == processing_name:
+                    continue  # the writer names a processing without a name of its own after its type
                 kwargs[python_name] = self._convert_value(xml_attr_value, type_info)
             else:
                 # Unknown header attribute - skip and warn, processing can still be created
                 warn("BTLx: unknown header attribute '{}' for processing type '{}'.".format(xml_attr_name, processing_name), UserWarning, stacklevel=2)
 
         # Parse child elements using processing's ATTRIBUTE_MAP
+        subprocessings = []
         for child in processing_elem:
             child_name = child.tag.split("}")[-1]  # Remove namespace
-            if child_name in attribute_map:
+            if child_name == "InsertionPatterns":
+                kwargs["insertion_patterns"] = self._parse_insertion_patterns(child)
+
+            elif child_name in attribute_map:
                 attr_spec = attribute_map[child_name]
                 # Extract python_name and type_info from AttributeSpec
                 python_name = attr_spec.python_name
                 type_info = attr_spec.type
 
+                # Branch 0: Type which parses its own element
+                if hasattr(type_info, "from_xml"):
+                    value = type_info.from_xml(child)
+                    if attr_spec.multiple:
+                        kwargs.setdefault(python_name, []).append(value)
+                    else:
+                        kwargs[python_name] = value
+
                 # Branch 1: Element with attributes → dict
                 # <Element key1="value1" key2="value2" />
-                if len(child.attrib) > 0 and not (child.text and child.text.strip()) and len(child) == 0:
+                elif len(child.attrib) > 0 and not (child.text and child.text.strip()) and len(child) == 0:
                     # Build dict from XML attributes - values stay as strings
                     xml_attr_dict = {xml_attr_name: xml_attr_value for xml_attr_name, xml_attr_value in child.attrib.items()}
                     # The from_dict method is responsible for converting string values to appropriate types
@@ -267,11 +290,30 @@ class BTLxReader(object):
                         raise BTLxParsingError("No deserializer found for type: {}".format(child_name), processing_type=processing_name)
                     kwargs[python_name] = deserializer(child)
 
+            elif child_name == "Processings":
+                subprocessings.extend(self._parse_processing(nested) for nested in child)
+
+            elif child_name in self._processing_types:
+                subprocessings.append(self._parse_processing(child))
+
         # Create processing instance
         try:
-            return processing_class(**kwargs)
+            processing = processing_class(**kwargs)
         except Exception as e:
             raise BTLxParsingError("Failed to instantiate {}: {}".format(processing_name, e), processing_type=processing_name)
+
+        for subprocessing in subprocessings:
+            processing.add_subprocessing(subprocessing)
+        return processing
+
+    def _parse_insertion_patterns(self, element):
+        """Parse the InsertionPatterns XML element of a PatternContour."""
+        patterns = []
+        for pattern_elem in element:
+            position_elem = pattern_elem.find("{*}Position")
+            processing_elem = next(child for child in pattern_elem if child is not position_elem)
+            patterns.append(InsertionPattern(self._parse_processing(processing_elem), frame_from_xml(position_elem)))
+        return InsertionPatterns(patterns)
 
     @staticmethod
     def _convert_value(value, type_info):
@@ -639,50 +681,5 @@ def xml_to_contour_or_dual(element):
         return xml_to_contour(element)
 
 
-def xml_to_nurbs_surface(element: ET.Element):
-    """Converts the ``Surface`` element of a FreeSurface to a NURBS patch.
-
-    Parameters
-    ----------
-    element
-        The XML element representing the patch.
-
-    Returns
-    -------
-    :class:`compas_brep.surfaces.NurbsSurface`
-        The patch.
-
-    """
-    control_points_elem = element.find("{*}ControlPoints")
-    if control_points_elem is None:
-        raise ValueError("Surface element missing ControlPoints")
-    points = []
-    weights = []
-    for control_point_elem in control_points_elem.findall("{*}ControlPoint"):
-        points.append(_xml_to_point(control_point_elem))
-        weights.append(float(control_point_elem.attrib.get("W", 1.0)))
-
-    knots = []
-    for tag in ("KnotsU", "KnotsV"):
-        knots_elem = element.find("{*}" + tag)
-        if knots_elem is None or not (knots_elem.text and knots_elem.text.strip()):
-            raise ValueError("Surface element missing {}".format(tag))
-        knots.append([float(value) for value in knots_elem.text.split()])
-
-    return nurbs_surface_from_btlx(
-        points,
-        weights,
-        int(element.attrib["CountU"]),
-        int(element.attrib["CountV"]),
-        knots[0],
-        knots[1],
-        int(element.attrib["DegreeU"]),
-        int(element.attrib["DegreeV"]),
-    )
-
-
-# Register deserializers for complex types
-# Use unified deserializer for both Contour and DualContour to handle polymorphic FreeContour parameter
 BTLxReader.register_type_deserializer("Contour", xml_to_contour_or_dual)
 BTLxReader.register_type_deserializer("DualContour", xml_to_contour_or_dual)
-BTLxReader.register_type_deserializer("Surface", xml_to_nurbs_surface)
