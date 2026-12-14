@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `BallNodeJoint` is now constructed from `*elements` and an optional `BallNodeFastenerParameters`; `BallNodeJoint.create()` builds and adds its ball-node fastener.
 * JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
 * `BTLxWriter` writes BTLx 2.4.0 (was 2.0.0), the first version after 2.2.0 in which a `ProcessingGroup` is valid. A receiver which only accepts BTLx 2.0 or 2.1 may refuse the files.
-* `BTLxReader` reads each processing element as the class which declares its `PROCESSING_NAME`: a subclass which only inherits it is read back as its parent, no longer as itself.
+* `BTLxReader` reads each processing element as the class which declares its `PROCESSING_NAME`: a subclass which only inherits it (e.g. a `ProcessingGroup` subclass) is read back as its parent, no longer as itself.
 * Removed `get_leaf_subclasses` from `compas_timber.utils`.
 
 ### Added
@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added plate structural surfaces to `StructuralGraph.from_model()`, with `StructuralGraph.surfaces`, `StructuralGraph.surface_boundary_edges`, `StructuralGraph.surface_connection_edges` and `StructuralGraph.surface_lines()`.
 * Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
 * Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
+* Added `ProcessingGroup`, the BTLx processing which groups other processings under a name. The `BTLxWriter` wraps its subprocessings in a `<Processings>` element, as the schema requires.
+* Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name and its subprocessings, whichever class wrote it.
 
 ### Changed
 * Fixed `BTLxWriter` ignoring a processing's `name`: if one is given, it is now written as the `Name` attribute, so processings can be told apart in a BTLx file.

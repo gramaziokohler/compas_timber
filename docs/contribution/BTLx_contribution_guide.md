@@ -176,6 +176,53 @@ Add unit tests in `tests/compas_timber/` to verify your processing works correct
 - Geometry modification in the `apply()` method
 
 
+## Processing Groups
+
+A `ProcessingGroup` (BTLx 2.2.0 and later) groups standard processings under a name. In BTLx it is always a `<ProcessingGroup>` element, with its subprocessings in a `<Processings>` element; its `Name` is the only thing which tells what the group is. A reader which does not know the group still makes its subprocessings.
+
+### Grouping processings
+
+In most cases no new class is needed: make the processings and group them.
+
+```python
+from compas_timber.fabrication import JackRafterCut
+from compas_timber.fabrication import ProcessingGroup
+
+cuts = [JackRafterCut.from_plane_and_beam(plane, beam) for plane in planes]
+group = ProcessingGroup(name="Notch", subprocessings=cuts)
+beam.add_feature(group)
+```
+
+The group's geometry is the result of its subprocessings, applied in their order. If one of them fails, none of the group is applied.
+
+### A named kind of group
+
+For a reusable group, subclass `ProcessingGroup`, set its `GROUP_NAME` and add an alternative constructor which makes the subprocessings from its arguments and the element, as other processings compute their parameters (e.g. `JackRafterCut.from_plane_and_beam`). The group stores only the result, its subprocessings.
+
+```python
+from compas_timber.fabrication import ProcessingGroup
+
+
+class NewGroup(ProcessingGroup):
+    GROUP_NAME = "NewGroup"  # its Name in BTLx
+
+    @classmethod
+    def from_arg_and_beam(cls, arg_a, beam, **kwargs):
+        # raise ValueError if the subprocessings cannot be made
+        subprocessings = [...]  # standard processings, made from arg_a and the beam
+        return cls(subprocessings=subprocessings, **kwargs)
+```
+
+The subprocessings are made from the element as it is when the group is made: make it after `process_joinery()`, so that the extensions of the joints are included.
+
+!!! important
+    A group subclass keeps `PROCESSING_NAME = "ProcessingGroup"`: it is written as a `<ProcessingGroup>`. The `BTLxReader` reads each element as the class which declares its `PROCESSING_NAME`, so any group, whichever class wrote it, is read back as a `ProcessingGroup` with its name and its subprocessings.
+
+See also:
+
+- [`ProcessingGroup`](../api/compas_timber.fabrication.md#compas_timber.fabrication.ProcessingGroup)
+
+
 ## Key Considerations
 
 **Reference Sides:**

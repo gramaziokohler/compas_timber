@@ -1,5 +1,6 @@
 from .btlx import BTLxWriter
 from .btlx import BTLxProcessing
+from .btlx import ProcessingGroup
 from .btlx import BTLxPart
 from .btlx import BTLxRawpart
 from .btlx import OrientationType
@@ -62,6 +63,7 @@ __all__ = [
     "PocketProxy",
     "FreeContour",
     "Text",
+    "ProcessingGroup",
     "TenonShapeType",
     "EdgePositionType",
     "LimitationTopType",

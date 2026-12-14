@@ -39,7 +39,8 @@ class BTLxReader(object):
     Use BTLxReader.read() to read a BTLx file and return a TimberModel.
 
     Each processing element is read as the class which declares its name as ``PROCESSING_NAME``. A subclass which only
-    inherits the name is never read: it is read back as the class it derives from.
+    inherits the name is never read: e.g. every ``ProcessingGroup``, whichever class wrote it, is read as a
+    :class:`~compas_timber.fabrication.ProcessingGroup` with its name and its subprocessings.
     A subclass which declares the same name again is read instead of the class it derives from.
 
     .. note::
@@ -250,7 +251,11 @@ class BTLxReader(object):
         # Parse child elements using processing's ATTRIBUTE_MAP
         for child in processing_elem:
             child_name = child.tag.split("}")[-1]  # Remove namespace
-            if child_name in attribute_map:
+            if child_name == "Processings":
+                # the subprocessings of a group, each read as any other processing
+                kwargs["subprocessings"] = [self._parse_processing(nested) for nested in child]
+
+            elif child_name in attribute_map:
                 attr_spec = attribute_map[child_name]
                 # Extract python_name and type_info from AttributeSpec
                 python_name = attr_spec.python_name
