@@ -48,6 +48,7 @@ dependencies = [
     "scipy >= 1.1",
     "compas_brep >= 0.3.1",
     "compas_pb >= 1.2.0, < 2.0",
+    "compas_joining",
 ]
 
 [project.optional-dependencies]
@@ -200,3 +201,6 @@ filterwarnings = "ignore::DeprecationWarning"
 markers = [
     "requires_occ: marks tests that need the OCC Brep backend, which is not available on Python 3.9",
 ]
+
+[tool.uv.sources]
+compas_joining = { path = "../compas_joining", editable = true }

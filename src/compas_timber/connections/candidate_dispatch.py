@@ -1,78 +1,21 @@
-from compas.tolerance import TOL
+"""Element-kind dispatch, provided by :mod:`compas_joining`.
 
-from compas_timber.elements import Beam
-from compas_timber.elements import Plate
+Handlers are registered for pairs of element kinds (:class:`~compas_joining.elements.BeamLike`,
+:class:`~compas_joining.elements.PlateLike`), so :class:`~compas_timber.elements.Beam` and
+:class:`~compas_timber.elements.Plate` are handled together with any other beam- or plate-like element.
+Register further combinations with :func:`~compas_joining.connections.register_connection_handler`.
+"""
 
-from .joint_candidate import JointCandidate
-from .joint_candidate import PlateJointCandidate
-from .solver import ConnectionSolver
-from .solver import JointTopology
-from .solver import PlateConnectionSolver
-
-# ------------------------------------------------------------------
-# element-type dispatch: builds a JointCandidate for an adjacent pair,
-# based on the pair's element types.
-#
-# This module sits above `solver.py` and `joint_candidate.py`: it composes
-# solvers, candidate classes, and element types, so it depends on all three
-# rather than living inside any one of them.
-#
-# Handlers register the type pair(s) they support via `@_register`, order-independent
-# (both (a, b) and (b, a) pairs match). To support a new type combination (e.g. beam-to-plate),
-# add a handler decorated with `@_register(TypeA, TypeB)` once the corresponding
-# topology-detection geometry exists.
-# ------------------------------------------------------------------
-
-_CONNECTION_HANDLERS = {}
-
-
-def _register(type_a, type_b):
-    """Registers the decorated function as the connection-candidate handler for the given pair of element types."""
-
-    def decorator(handler):
-        _CONNECTION_HANDLERS[frozenset((type_a, type_b))] = handler
-        return handler
-
-    return decorator
-
-
-@_register(Beam, Beam)
-def _beam_connection_candidate(beam_a, beam_b, max_distance):
-    """Builds a :class:`~compas_timber.connections.JointCandidate` for a pair of adjacent beams, or ``None`` if their topology is unknown."""
-    result = ConnectionSolver().find_topology(beam_a, beam_b, max_distance=max_distance)
-    if result.topology == JointTopology.TOPO_UNKNOWN:
-        return None
-    # use the beam order determined by find_topology to keep main, cross relationship
-    return JointCandidate(result.beam_a, result.beam_b, topology=result.topology, distance=result.distance, location=result.location)
-
-
-@_register(Plate, Plate)
-def _plate_connection_candidate(element_a, element_b, max_distance):
-    """Builds a :class:`~compas_timber.connections.PlateJointCandidate` for a pair of adjacent plates, or ``None`` if their topology is unknown."""
-    result = PlateConnectionSolver().find_topology(element_a, element_b, tol=TOL.relative, max_distance=max_distance)
-    if result.topology is JointTopology.TOPO_UNKNOWN:
-        return None
-    kwargs = {"topology": result.topology, "a_segment_index": result.a_segment_index, "distance": result.distance, "location": result.location}
-    if result.topology == JointTopology.TOPO_EDGE_EDGE:
-        kwargs["b_segment_index"] = result.b_segment_index
-    return PlateJointCandidate(result.plate_a, result.plate_b, **kwargs)
-
-
-def find_connection_handler(element_a, element_b):
-    """Returns the registered handler for the given pair's element types, or ``None`` if unsupported."""
-    key = frozenset((type(element_a), type(element_b)))
-    return _CONNECTION_HANDLERS.get(key, None)
+from compas_joining.connections import find_connection_handler
+from compas_joining.connections import get_connection_candidate
+from compas_joining.connections import register_connection_handler
+from compas_joining.elements import BeamLike
+from compas_joining.elements import PlateLike
 
 
 def is_connectable(element):
-    """Returns ``True`` if the element's type takes part in at least one registered type pair."""
-    element_type = type(element)
-    return any(element_type in pair for pair in _CONNECTION_HANDLERS)
+    """Returns ``True`` if the element is of a kind that takes part in topology finding."""
+    return isinstance(element, (BeamLike, PlateLike))
 
 
-def get_connection_candidate(element_a, element_b, max_distance):
-    """Builds the joint candidate for a pair of adjacent elements, or ``None`` if their type combination is unsupported or their topology is unknown."""
-    handler = find_connection_handler(element_a, element_b)
-    if handler is None:
-        return None
-    return handler(element_a, element_b, max_distance)
+__all__ = ["find_connection_handler", "get_connection_candidate", "register_connection_handler", "is_connectable"]

@@ -12,11 +12,11 @@ from compas_timber.fasteners import FastenerAnchor
 from compas_timber.fasteners import FastenerAnchors
 from compas_timber.utils import intersection_line_line_param
 
-from .joint import Joint
+from .joint import ClusterJoint
 from .solver import JointTopology
 
 
-class BallNodeJoint(Joint):
+class BallNodeJoint(ClusterJoint):
     """Represents a ball node type joint which joins the ends of multiple beams.
 
     Please use `BallNodeJoint.create()` to properly create an instance of this class and associate it with an model.
@@ -48,6 +48,7 @@ class BallNodeJoint(Joint):
     """
 
     SUPPORTED_TOPOLOGY = JointTopology.TOPO_Y
+    MIN_ELEMENT_COUNT = 2
     MAX_ELEMENT_COUNT = None
 
     @property

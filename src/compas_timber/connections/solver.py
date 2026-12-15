@@ -12,90 +12,15 @@ from compas.geometry import dot_vectors
 from compas.geometry import intersection_plane_plane
 from compas.geometry import intersection_segment_polyline
 from compas.geometry import is_parallel_line_line
-from compas.plugins import pluggable
 from compas.tolerance import TOL
+
+# the generic topology vocabulary and neighbour search live in compas_joining
+from compas_joining.connections import JointTopology  # noqa: E402
+from compas_joining.connections import find_neighboring_elements  # noqa: E402,F401
 
 from compas_timber.utils import distance_segment_segment_points
 from compas_timber.utils import get_segment_overlap
 from compas_timber.utils import is_point_in_polyline
-
-
-@pluggable(category="solvers")
-def find_neighboring_elements(elements, inflate_by=0.0):
-    """Finds neighboring pairs of beams in the given list of beams, using R-tree search.
-
-    The inputs to the R-tree algorithm are the axis-aligned bounding boxes of the beams (beam.aabb), enlarged by the `inflate_by` amount.
-    The returned elements are sets containing pairs of Beam objects.
-
-    Parameters
-    ----------
-    elements : list(:class:`~compas_timber.elements.Beam`)
-        The list of beams in which neighboring beams should be identified.
-    inflate_by : optional, float
-        A value in design units by which the regarded bounding boxes should be inflated.
-
-    Returns
-    -------
-    list(set(:class:`~compas_timber.elements.Beam`, :class:`~compas_timber.elements.Beam`))
-
-    Notes
-    -----
-    This is a `pluggable`. In order to use this function, a compatible `plugin` has to be available.
-    For example, in Rhino, the function :func:`~compas_timber.rhino.find_neighboring_elements` will be used.
-
-    """
-    raise NotImplementedError
-
-
-class JointTopology(object):
-    """Enumeration of the possible joint topologies.
-
-    Attributes
-    ----------
-    TOPO_UNKNOWN
-    TOPO_I - end-to-end joint between two parallel beams
-    TOPO_L - end-to-end joint between two non-parallel beams
-    TOPO_T - end-to-middle joint between two beams
-    TOPO_X - middle-to-middle joint between two beams
-    TOPO_Y - joint between three or more beams where all beams meet at their ends
-    TOPO_K - joint between three or more beams where at least one beam meet in the middle
-    TOPO_EDGE_EDGE  - joint between two plates where the edges of both plates are aligned
-    TOPO_EDGE_FACE  - joint between two plates where one plate is aligned with the face of the other
-
-    """
-
-    TOPO_UNKNOWN = 0
-    TOPO_I = 1
-    TOPO_L = 2
-    TOPO_T = 3
-    TOPO_X = 4
-    TOPO_Y = 5
-    TOPO_K = 6
-    TOPO_EDGE_EDGE = 7
-    TOPO_EDGE_FACE = 8
-
-    @classmethod
-    def get_name(cls, value):
-        """Returns the string representation of given topology value.
-
-        For use in logging.
-
-        Parameters
-        ----------
-        value : int
-            One of [JointTopology.TOPO_I, JointTopology.TOPO_L, JointTopology.TOPO_T, JointTopology.TOPO_X, JointTopology.TOPO_Y,
-            JointTopology.TOPO_K, JointTopology.TOPO_EDGE_EDGE, JointTopology.TOPO_EDGE_FACE, JointTopology.TOPO_UNKNOWN]
-
-        Returns
-        -------
-        str
-            One of ["TOPO_I", "TOPO_L", "TOPO_T", "TOPO_X", "TOPO_Y", "TOPO_K", "TOPO_EDGE_EDGE", "TOPO_EDGE_FACE", "TOPO_UNKNOWN"]
-
-        """
-        try:
-            return {v: k for k, v in JointTopology.__dict__.items() if k.startswith("TOPO_")}[value]
-        except KeyError:
-            return "TOPO_UNKNOWN"
 
 
 class ConnectionSolver(object):

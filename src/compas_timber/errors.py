@@ -1,37 +1,9 @@
-class FeatureApplicationError(Exception):
-    """Raised when a feature cannot be applied to an element geometry.
-
-    TODO: perhaps should be renamed to ProcessingVisualizationError or something similar.
-
-    `feature_geometry` and `element_geometry` are always expected to be in the model's global
-    coordinate system, regardless of the coordinate system the failure was detected in. Callers
-    raising this error from a context where the geometry is in local/element space (e.g. inside
-    `BTLxProcessing.apply()`) are responsible for transforming the geometry to model space
-    themselves (e.g. via `geometry.transformed(beam.modeltransformation)`) before passing it in.
-
-    Attributes
-    ----------
-    feature_geometry : :class:`~compas.geometry.Geometry`
-        The geometry of the feature that could not be applied, in model space.
-    element_geometry : :class:`~compas.geometry.Geometry`
-        The geometry of the element that could not be modified, in model space.
-    message : str
-        The error message.
-
-    """
-
-    def __init__(self, feature_geometry, element_geometry, message):
-        super(FeatureApplicationError, self).__init__(message)
-        self.feature_geometry = feature_geometry
-        self.element_geometry = element_geometry
-        self.message = message
-
-    def __reduce__(self):
-        # without this the error cannot be deepcopied
-        return (FeatureApplicationError, (self.feature_geometry, self.element_geometry, self.message))
+from compas_joining.errors import FastenerApplicationError
+from compas_joining.errors import FeatureApplicationError
+from compas_joining.errors import JoiningError
 
 
-class BeamJoiningError(Exception):
+class BeamJoiningError(JoiningError):
     """Indicates that an error has occurred while trying to join two or more beams.
 
     This error should indicate that an error has occurred while calculating the features which
@@ -43,8 +15,8 @@ class BeamJoiningError(Exception):
 
     Attributes
     ----------
-    beams : list(:class:`~compas_timber.parts.Beam`)
-        The beams that were supposed to be joined.
+    beams : list(:class:`~compas_timber.elements.Beam`)
+        The beams that were supposed to be joined. Same as `elements`.
     debug_geometries : list(:class:`~compas.geometry.Geometry`)
         A list of geometries, in model space, that can be used to visualize the error.
     debug_info : str
@@ -55,42 +27,11 @@ class BeamJoiningError(Exception):
     """
 
     def __init__(self, beams, joint, debug_info=None, debug_geometries=None):
-        super(BeamJoiningError, self).__init__(debug_info)
-        self.beams = beams
-        self.joint = joint
-        self.debug_info = debug_info
-        if debug_geometries and not isinstance(debug_geometries, list):
-            debug_geometries = [debug_geometries]
-        self.debug_geometries = debug_geometries or []
+        super(BeamJoiningError, self).__init__(beams, joint, debug_info=debug_info, debug_geometries=debug_geometries)
 
-    def __reduce__(self):
-        # without this the error cannot be deepcopied
-        return (BeamJoiningError, (self.beams, self.joint, self.debug_info, self.debug_geometries))
-
-
-class FastenerApplicationError(Exception):
-    """Raised when a fastener cannot be applied to a joint.
-
-    Attributes
-    ----------
-    elements : list of : class:`~compas_timber.elements.TimberElement`
-        The elements of the `Joint` to which the fastener could not be applied.
-    fastener : :class:`~compas_timber.fasteners.Fastener`
-        The fastener that could not be applied.
-    message : str
-        The error message.
-
-    """
-
-    def __init__(self, elements, fastener, message):
-        super(FastenerApplicationError, self).__init__(message)
-        self.elements = elements
-        self.fastener = fastener
-        self.message = message
-
-    def __reduce__(self):
-        # without this the error cannot be deepcopied
-        return (FastenerApplicationError, (self.elements, self.fastener, self.message))
+    @property
+    def beams(self):
+        return self.elements
 
 
 class BTLxProcessingError(Exception):
@@ -167,4 +108,5 @@ __all__ = [
     "BTLxParsingError",
     "FastenerApplicationError",
     "FeatureApplicationError",
+    "JoiningError",
 ]

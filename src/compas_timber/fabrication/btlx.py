@@ -200,7 +200,11 @@ class BTLxWriter(object):
         # create parts element
         parts_element = ET.SubElement(project_element, "Parts")
         # create part elements for each beam
-        elements = chain(model.beams, model.plates)
+        from compas_timber.elements import Beam  # here: elements import the fabrication package
+        from compas_timber.elements import Plate
+
+        # any JointModel, e.g. one also holding non-timber elements: only beams and plates are BTLx parts
+        elements = chain(model.find_all_elements_of_type(Beam), model.find_all_elements_of_type(Plate))
         for i, element in enumerate(elements):
             part_element = self._create_part(element, order_num=i)
             parts_element.append(part_element)

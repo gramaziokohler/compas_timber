@@ -195,7 +195,7 @@ def test_through_plate_of_a_t_joint_is_not_stretched():
 
 
 def _stored_surface_lines(model):
-    return [model._graph.edge_attribute(edge, "structural_surface_lines") for edge in model._graph.edges()]
+    return [lines for _, _, lines in model.surface_line_items()]
 
 
 def test_add_structural_surface_lines_reverse_order(l_corner_model):
@@ -270,7 +270,7 @@ def test_model_json_roundtrip_with_structural_surfaces(l_corner_model):
         assert plate_surfaces[0].parent_plate is plate
         surfaces[str(plate_surfaces[0].guid)] = plate_surfaces[0]
 
-    lines = [line for edge in restored._graph.edges() for line in restored._graph.edge_attribute(edge, "structural_surface_lines") or []]
+    lines = [line for _, _, pair_lines in restored.surface_line_items() for line in pair_lines]
     assert len(lines) == 2
     for line in lines:
         assert line.line_type == "connection"

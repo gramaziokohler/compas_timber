@@ -1,4 +1,6 @@
 from .joint import Joint
+from .joint import ClusterJoint
+from .joint import JointBase
 from .butt_joint import ButtJoint
 from .i_simple_scarf import ISimpleScarf
 from .l_butt import LButtJoint
@@ -8,13 +10,16 @@ from .l_miter import LMiterJoint
 from .l_french_ridge_lap import LFrenchRidgeLapJoint
 from .lap_joint import LapJoint
 from .joint_candidate import JointCandidate
-from .joint_candidate import PlateJointCandidate
 from .solver import ConnectionSolver
 from .solver import PlateConnectionSolver
 from .solver import JointTopology
 from .solver import find_neighboring_elements
 from .candidate_dispatch import get_connection_candidate
 from .candidate_dispatch import is_connectable
+from .candidate_dispatch import register_connection_handler
+from compas_joining.connections import TopologyInfo
+from compas_joining.connections import BeamTopologyInfo
+from compas_joining.connections import PlateTopologyInfo
 from .t_butt import TButtJoint
 from .t_step_joint import TStepJoint
 from .t_birdsmouth import TBirdsmouthJoint
@@ -46,6 +51,12 @@ from .composite_joint import CompositeJoint
 
 __all__ = [
     "Joint",
+    "ClusterJoint",
+    "JointBase",
+    "TopologyInfo",
+    "BeamTopologyInfo",
+    "PlateTopologyInfo",
+    "register_connection_handler",
     "LapJoint",
     "ButtJoint",
     "TButtJoint",
@@ -61,7 +72,6 @@ __all__ = [
     "LLapJoint",
     "ILapJoint",
     "JointCandidate",
-    "PlateJointCandidate",
     "LFrenchRidgeLapJoint",
     "JointTopology",
     "ConnectionSolver",

@@ -2,8 +2,8 @@ from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import intersection_plane_plane
 
-from .joint import JointTopology
 from .plate_joint import PlateJoint
+from .solver import JointTopology
 
 
 class PlateMiterJoint(PlateJoint):

@@ -4,14 +4,14 @@ from typing import Optional
 from typing import Union
 
 from compas.datastructures import Mesh  # noqa: F401
-from compas.geometry import Box
 from compas.geometry import Frame
-from compas.geometry import Plane
-from compas.geometry import Point
 from compas.geometry import Polyline
 from compas.geometry import Vector
 from compas.tolerance import TOL
 from compas_brep import Brep  # noqa: F401
+from compas_joining.base import RigidPlacement
+from compas_joining.elements import PlateLike
+from compas_joining.elements import global_outlines_to_local
 
 from compas_timber.base import TimberElement
 from compas_timber.base import clear_element_cache
@@ -21,12 +21,8 @@ from compas_timber.utils import get_plate_geometry_outlines_from_brep
 from compas_timber.utils import get_polyline_normal_vector
 from compas_timber.utils import polylines_from_brep_face
 
-from .plate_geometry import PlateGeometry
-from .plate_geometry import RigidPlacement
-from .plate_geometry import global_outlines_to_local
 
-
-class Plate(RigidPlacement, TimberElement):
+class Plate(PlateLike, RigidPlacement, TimberElement):
     """
     A class to represent timber plates (plywood, CLT, etc.) defined by polylines on top and bottom faces of material.
 
@@ -35,13 +31,15 @@ class Plate(RigidPlacement, TimberElement):
     frame : :class:`~compas.geometry.Frame`, optional
         The coordinate system (frame) of this plate, relative to its parent. Defaults to worldXY.
     length : float, optional
-        Length of the plate. Required when no plate_geometry is provided.
+        Length of the plate, for a rectangular plate. Not with the local outlines.
     width : float, optional
-        Width of the plate. Required when no plate_geometry is provided.
+        Width of the plate, for a rectangular plate. Not with the local outlines.
     thickness : float, optional
-        Thickness of the plate. Required when no plate_geometry is provided.
-    plate_geometry : :class:`~compas_timber.elements.PlateGeometry`, optional
-        A PlateGeometry object defining the plate shape in local space. When provided, dimensions must not be given.
+        Thickness of the plate, for a rectangular plate. Not with the local outlines.
+    local_outline_a : :class:`~compas.geometry.Polyline`, optional
+        The principal outline of the plate in its local space, on the XY plane. Not with the dimensions.
+    local_outline_b : :class:`~compas.geometry.Polyline`, optional
+        The associated outline of the plate in its local space, parallel to `local_outline_a` in +Z.
     **kwargs : dict, optional
         Additional keyword arguments.
 
@@ -57,8 +55,8 @@ class Plate(RigidPlacement, TimberElement):
         Height of the plate (same as thickness).
     thickness : float
         Thickness of the plate.
-    plate_geometry : :class:`~compas_timber.elements.PlateGeometry`
-        The plate geometry object defining the shape of this plate.
+    local_outline_a, local_outline_b : :class:`~compas.geometry.Polyline`
+        The outlines of this plate in its local space, including edge extensions once applied.
     outline_a : :class:`~compas.geometry.Polyline`
         A polyline representing the principal outline of this plate in global space.
     outline_b : :class:`~compas.geometry.Polyline`
@@ -76,13 +74,13 @@ class Plate(RigidPlacement, TimberElement):
 
     """
 
-    MODEL_CACHE = TimberElement.MODEL_CACHE + ("_planes", "_outline_feature", "_opening_features")
+    MODEL_CACHE = TimberElement.MODEL_CACHE + PlateLike.PLATE_MODEL_CACHE + ("_outline_feature", "_opening_features")
 
     @property
     def __data__(self):
         data = {}
         data["frame"] = Frame.from_transformation(self.transformation)
-        data["plate_geometry"] = self.plate_geometry
+        data.update(self._plate_like_data())
         data["features"] = [f for f in self._features if not f.is_joinery]
         data.update(self.attributes)
         return data
@@ -93,31 +91,31 @@ class Plate(RigidPlacement, TimberElement):
         length: Optional[float] = None,
         width: Optional[float] = None,
         thickness: Optional[float] = None,
-        plate_geometry: Optional[PlateGeometry] = None,
+        local_outline_a: Optional[Polyline] = None,
+        local_outline_b: Optional[Polyline] = None,
         **kwargs,
     ) -> None:
-        if plate_geometry is not None and any(x is not None for x in [length, width, thickness]):
-            raise ValueError("Plate cannot be instantiated with both a PlateGeometry and dimension arguments.")
-        if plate_geometry is None:
+        has_outlines = local_outline_a is not None or local_outline_b is not None
+        has_dims = any(x is not None for x in [length, width, thickness])
+        if has_outlines and has_dims:
+            raise ValueError("Plate cannot be instantiated with both local outlines and dimension arguments.")
+        if not has_outlines:
             if not all(x is not None for x in [length, width, thickness]):
-                raise ValueError("Plate must be instantiated with either a PlateGeometry or all of: length, width, thickness.")
-            plate_geometry = PlateGeometry.from_dims(length, width, thickness)
-        frame = frame if frame is not None else Frame.worldXY()
-        super(Plate, self).__init__(frame=frame, length=plate_geometry.length, width=plate_geometry.width, height=plate_geometry.thickness, **kwargs)
-        self.plate_geometry = plate_geometry
+                raise ValueError("Plate must be instantiated with either local outlines or all of: length, width, thickness.")
+            local_outline_a, local_outline_b = self.local_outlines_from_dims(length, width, thickness)
+        elif local_outline_a is None or local_outline_b is None:
+            raise ValueError("Plate requires both local_outline_a and local_outline_b.")
+        super(Plate, self).__init__(frame=frame, **kwargs)
+        self._init_plate_like(local_outline_a, local_outline_b)
         self._outline_feature = None
-        self.attributes = {}
-        self.attributes.update(kwargs)
-        self.debug_info = []
-        self._planes = []
 
     def __repr__(self):
         # type: () -> str
-        return "Plate(outline_a={!r}, outline_b={!r})".format(self.plate_geometry.outline_a, self.plate_geometry.outline_b)
+        return "Plate(outline_a={!r}, outline_b={!r})".format(self.local_outline_a, self.local_outline_b)
 
     def __str__(self):
         # type: () -> str
-        return "Plate {}, {} ".format(self.plate_geometry.outline_a, self.plate_geometry.outline_b)
+        return "Plate {}, {} ".format(self.local_outline_a, self.local_outline_b)
 
     # ==========================================================================
     # Computed attributes
@@ -128,9 +126,21 @@ class Plate(RigidPlacement, TimberElement):
         return True
 
     @property
+    def length(self):
+        return self.plate_dimensions[0]
+
+    @property
+    def width(self):
+        return self.plate_dimensions[1]
+
+    @property
+    def height(self):
+        return self.plate_dimensions[2]
+
+    @property
     def blank(self):
         if not self._blank:
-            box = self.plate_geometry.compute_aabb()
+            box = self.local_aabb()
             box.xsize += 2 * self.attributes.get("blank_extension", 0.0)
             box.ysize += 2 * self.attributes.get("blank_extension", 0.0)
             self._blank = box.transformed(self.modeltransformation)
@@ -139,49 +149,6 @@ class Plate(RigidPlacement, TimberElement):
     @property
     def blank_length(self):
         return self.blank.xsize
-
-    @property
-    def outlines(self):
-        return (self.outline_a, self.outline_b)
-
-    @property
-    def outline_a(self):
-        return self.plate_geometry.outline_a.transformed(self.modeltransformation)
-
-    @property
-    def outline_b(self):
-        return self.plate_geometry.outline_b.transformed(self.modeltransformation)
-
-    @property
-    def thickness(self):
-        return self.height
-
-    @property
-    def planes(self):
-        if not self._planes:
-            planes = (Plane.worldXY(), Plane(Point(0, 0, self.thickness), Vector(0, 0, 1)))
-            self._planes = (planes[0].transformed(self.modeltransformation), planes[1].transformed(self.modeltransformation))
-        return self._planes
-
-    @property
-    def normal(self):
-        return Vector(0, 0, 1).transformed(self.modeltransformation)
-
-    @property
-    def edge_planes(self):
-        return {i: plane.transformed(self.modeltransformation) for i, plane in self.plate_geometry.edge_planes.items()}
-
-    def set_extension_plane(self, edge_index: int, plane: Plane) -> None:
-        """Sets an extension plane for a specific edge of the plate. This is called by plate joints."""
-        self.plate_geometry.set_extension_plane(edge_index, plane.transformed(self.transformation_to_local()))
-
-    def apply_edge_extensions(self) -> None:
-        """adjusts segments of the outlines to lay on the edge planes created by plate joints."""
-        self.plate_geometry.apply_edge_extensions()
-
-    def remove_blank_extension(self, edge_index: Optional[int] = None):
-        """Removes any extension plane for the given edge index."""
-        self.plate_geometry.remove_blank_extension(edge_index)
 
     @property
     def features(self):
@@ -197,7 +164,7 @@ class Plate(RigidPlacement, TimberElement):
 
     def reset(self):
         """Resets the element to its initial state by removing all features, extensions, and debug_info."""
-        self.plate_geometry.reset()  # reset outline_a and outline_b
+        self.reset_outlines()  # removes the edge extensions
         self._features = []
         self.debug_info = []
         clear_element_cache(self)
@@ -205,41 +172,6 @@ class Plate(RigidPlacement, TimberElement):
     # ==========================================================================
     #  Implementation of abstract methods
     # ==========================================================================
-
-    def compute_aabb(self, inflate: float = 0.0) -> Box:
-        """Computes the Axis Aligned Bounding Box (AABB) of the element.
-
-        Parameters
-        ----------
-        inflate : float, optional
-            Offset of box to avoid floating point errors.
-
-        Returns
-        -------
-        :class:`~compas.geometry.Box`
-            The AABB of the element.
-
-        """
-        vertices = self.outline_a.points + self.outline_b.points
-        box = Box.from_points(vertices)
-        box.xsize += inflate
-        box.ysize += inflate
-        box.zsize += inflate
-        return box
-
-    def compute_obb(self, inflate: float = 0.0) -> Box:
-        """Computes the Oriented Bounding Box (OBB) of the element.
-
-        Returns
-        -------
-        :class:`compas.geometry.Box`
-            The OBB of the element.
-
-        """
-
-        obb = self.plate_geometry.compute_aabb(inflate)
-        obb.transform(self.modeltransformation)
-        return obb
 
     def compute_collision_mesh(self) -> Mesh:
         """Computes the collision geometry of the element.
@@ -268,7 +200,7 @@ class Plate(RigidPlacement, TimberElement):
         """
 
         # TODO: consider if Brep.from_curves(curves) is faster/better
-        plate_geo = self.plate_geometry.compute_shape()
+        plate_geo = self.compute_plate_shape()
         if include_features:
             for feature in self._features:
                 try:
@@ -302,8 +234,7 @@ class Plate(RigidPlacement, TimberElement):
             A Plate object representing the plate geometry with the given outlines.
         """
         frame, local_outline_a, local_outline_b = global_outlines_to_local(outline_a, outline_b, orientation=orientation)
-        plate_geometry = PlateGeometry(local_outline_a, local_outline_b)
-        plate = cls(frame=frame, plate_geometry=plate_geometry, **kwargs)
+        plate = cls(frame=frame, local_outline_a=local_outline_a, local_outline_b=local_outline_b, **kwargs)
         if openings:
             for opening in openings:
                 plate.add_feature(FreeContour.from_polyline_and_element(opening, plate, interior=True))
@@ -315,7 +246,7 @@ class Plate(RigidPlacement, TimberElement):
     ):
         """
         Constructs a Plate from a polyline outline and a thickness.
-        The outline is the top face of the plate_geometry, and the thickness is the distance to the bottom face.
+        The outline is the top face of the plate, and the thickness is the distance to the bottom face.
 
         Parameters
         ----------

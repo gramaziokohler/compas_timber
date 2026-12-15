@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from compas.geometry import Point
 
 from .cluster import get_topology_from_joints
+from .joint import ClusterJoint
 from .joint import Joint
 from .solver import JointTopology
 
@@ -12,7 +13,7 @@ if TYPE_CHECKING:
     from compas_timber.model import TimberModel
 
 
-class CompositeJoint(Joint):
+class CompositeJoint(ClusterJoint):
     """A joint composed of multiple pairwise sub-joints.
 
     Instead of defining a single fabrication strategy for all joined elements, this joint

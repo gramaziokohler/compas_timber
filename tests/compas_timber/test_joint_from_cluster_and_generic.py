@@ -231,7 +231,10 @@ def test_from_generic_joint_calls_create(generic_joint_with_beams, mocker):
     TButtJoint.promote_joint_candidate(model, generic_joint)
 
     # Verify create was called with the generic joint's elements
-    mock_create.assert_called_once_with(model, *generic_joint.elements, topology=generic_joint.topology, location=generic_joint.location)
+    # the candidate's stored location (None here: the joint derives it from the centerlines) and its topology info
+    mock_create.assert_called_once_with(
+        model, *generic_joint.elements, topology=generic_joint.topology, location=generic_joint.topology_info.location, topology_info=generic_joint.topology_info
+    )
 
 
 def test_from_generic_joint_removes_original(generic_joint_with_beams):

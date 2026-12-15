@@ -10,7 +10,7 @@ This page is generated — do not edit it by hand; it is regenerated from the so
 
 ## Elements Subsystem
 
-The elements subsystem contains all the core timber elements that can be modeled and manipulated. `Beam` and `Plate` inherit from the base `TimberElement` class, while fasteners live in their own subsystem, see [Fasteners Subsystem](#fasteners-subsystem). `Plate` delegates its outline/plane logic to a composed `PlateGeometry` object, which is also used by the panels in [compas_arch](https://github.com/gramaziokohler/compas_arch). `frame` and element-tree bookkeeping are inherited from compas_model's `Element` and are not repeated below. The legacy `Feature` classes (`CutFeature`, `DrillFeature`, `MillVolume`, `BrepSubtraction`) predate the BTLx-based features; they are no longer used internally and are omitted from the diagram, but remain exported from `compas_timber.elements` for backward compatibility.
+The elements subsystem contains all the core timber elements that can be modeled and manipulated. `Beam` and `Plate` inherit from the base `TimberElement` class, while fasteners live in their own subsystem, see [Fasteners Subsystem](#fasteners-subsystem). The element-kind geometry comes from mixins in [compas_joining](https://github.com/gramaziokohler/compas_joining): `Beam` is a `BeamLike` (centerline, blank and its extensions) and `Plate` is a `PlateLike` (local outlines, edge planes and their extensions). Topology finding and joints work on these kinds, so they also apply to other packages' elements of the same kind, e.g. the panels of comparch. `frame` and element-tree bookkeeping are inherited from compas_model's `Element` and are not repeated below. The legacy `Feature` classes (`CutFeature`, `DrillFeature`, `MillVolume`, `BrepSubtraction`) predate the BTLx-based features; they are no longer used internally and are omitted from the diagram, but remain exported from `compas_timber.elements` for backward compatibility.
 
 ```mermaid
 classDiagram
@@ -21,9 +21,6 @@ classDiagram
       class TimberElement {
          <<abstract>>
          +attributes
-         +length : float
-         +width : float
-         +height : float
          +debug_info
          +is_beam : bool
          +is_plate : bool
@@ -47,27 +44,35 @@ classDiagram
          +get_dimensions_relative_to_side(ref_side_index)
       }
 
-      class Beam {
+      class BeamLike {
+         <<mixin>>
          +shape : Box
          +blank : Box
          +blank_length : float
          +centerline : Line
-         +compute_elementgeometry(include_features=True)
          +compute_aabb(inflate=0.0)
          +compute_obb(inflate=0.0)
          +compute_collision_mesh()
-         +from_centerline(centerline, width, height, z_vector=None, **kwargs)
-         +from_endpoints(point_start, point_end, width, height, z_vector=None, **kwargs)
-         +from_box(box, **kwargs)
          +add_blank_extension(start, end, joint_key=None)
+         +remove_blank_extension(joint_key=None)
          +extension_to_plane(plane)
          +endpoint_closest_to_point(point)
       }
 
-      class Plate {
-         +plate_geometry : PlateGeometry
-         +blank : Box
-         +blank_length : float
+      class Beam {
+         +length : float
+         +width : float
+         +height : float
+         +compute_elementgeometry(include_features=True)
+         +from_centerline(centerline, width, height, z_vector=None, **kwargs)
+         +from_endpoints(point_start, point_end, width, height, z_vector=None, **kwargs)
+         +from_box(box, **kwargs)
+      }
+
+      class PlateLike {
+         <<mixin>>
+         +local_outline_a : Polyline
+         +local_outline_b : Polyline
          +outlines
          +outline_a : Polyline
          +outline_b : Polyline
@@ -77,8 +82,19 @@ classDiagram
          +edge_planes
          +set_extension_plane(edge_index, plane) : None
          +apply_edge_extensions() : None
+         +remove_blank_extension(edge_index=None)
+         +reset_outlines()
+         +compute_plate_shape() : Brep
          +compute_aabb(inflate=0.0) : Box
          +compute_obb(inflate=0.0) : Box
+      }
+
+      class Plate {
+         +length : float
+         +width : float
+         +height : float
+         +blank : Box
+         +blank_length : float
          +compute_collision_mesh() : Mesh
          +compute_elementgeometry(include_features=True) : Union[Brep, Mesh]
          +from_outlines(outline_a, outline_b, openings=None, orientation=None, **kwargs)
@@ -87,38 +103,21 @@ classDiagram
          +from_brep(brep, orientation=None, **kwargs)
       }
 
-      class PlateGeometry {
-         +length : float
-         +width : float
-         +thickness : float
-         +outline_a : Polyline
-         +outline_b : Polyline
-         +edge_planes : dict[int, Plane]
-         +compute_aabb(inflate=0.0) : Box
-         +set_extension_plane(edge_index, plane) : None
-         +apply_edge_extensions() : None
-         +remove_blank_extension(edge_index=None)
-         +reset()
-         +compute_shape() : Brep
-         +from_dims(length, width, thickness) : PlateGeometry
-      }
-
       %% Inheritance relationships
       Element <|-- TimberElement
       TimberElement <|-- Beam
+      BeamLike <|-- Beam
       TimberElement <|-- Plate
-
-      %% Composition and usage relationships
-      Plate *-- PlateGeometry : delegates to
+      PlateLike <|-- Plate
 ```
 
 ## Connections Subsystem
 
-The connections subsystem defines joints and their relationships. All joints inherit from the abstract `Joint` class (a `compas.data.Data` subclass; `Data` is omitted from the diagram since every class here derives from it) and declare the topology they support via `SUPPORTED_TOPOLOGY`. Joints are registered in the `TimberModel` and referenced from the edges of its interaction graph.
+The connections subsystem defines joints and their relationships. Joints between two elements inherit from the abstract `Joint` class, joints between more elements (`YButtJoint`, `BallNodeJoint`, `CompositeJoint`) from `ClusterJoint`; both build on the element-agnostic joint bases of compas_joining (`compas.data.Data` subclasses; `Data` is omitted from the diagram since every class here derives from it) and declare the topology they support via `SUPPORTED_TOPOLOGY`. Joints are registered in the `TimberModel` and referenced from the edges of its interaction graph.
 
-Beam joints join two or more `Beam` elements; the generic bases `ButtJoint`, `LapJoint` and `MortiseTenonJoint` share logic across the topology-specific implementations.
+Beam joints join `Beam` elements; the generic bases `ButtJoint`, `LapJoint` and `MortiseTenonJoint` share logic across the topology-specific implementations.
 
-Plate joints connect two `Plate` elements along their outlines; the panel joints in compas_arch reuse this geometry logic through multiple inheritance. `JointCandidate` / `PlateJointCandidate` are placeholders registered by `TimberModel.connect_adjacent_*()`, which can later be promoted to concrete joints with `Joint.promote_joint_candidate()`.
+Plate joints connect two `Plate` elements along their outlines. `JointCandidate` (from compas_joining) is a placeholder registered by `TimberModel.compute_topologies()` / `connect_adjacent_*()`, which can later be promoted to a concrete joint with `Joint.promote_joint_candidate()`. A candidate carries a `TopologyInfo` recording each element's role (main/cross for beams, edge/face for plates) and, for plates, the joined outline edge.
 
 ```mermaid
 classDiagram
@@ -133,7 +132,7 @@ classDiagram
          +topology : JointTopology
          +location : Point
          +generated_elements : list[Element]
-         +ends : dict[str, str]
+         +topology_info : TopologyInfo
          +interactions : list[tuple[Element, Element]]
          +element_count_complies(elements)
          +add_features()
@@ -146,7 +145,15 @@ classDiagram
          +check_elements_compatibility(elements, raise_error=False)
       }
 
+      class ClusterJoint {
+         <<abstract>>
+         +MIN_ELEMENT_COUNT = 3
+         +MAX_ELEMENT_COUNT = None
+         +interactions : all element pairs
+      }
+
       class JointCandidate {
+         +topology_info : TopologyInfo
          +distance : float | None
       }
 
@@ -361,9 +368,6 @@ classDiagram
          +calculate_topology(allow_reordering=False)
       }
 
-      class PlateJointCandidate {
-      }
-
       class PlateButtJoint {
          <<abstract>>
          +main_plate
@@ -385,11 +389,10 @@ classDiagram
       }
 
       %% Inheritance relationships
-      Joint <|-- JointCandidate
       Joint <|-- ButtJoint
       ButtJoint <|-- LButtJoint
       ButtJoint <|-- TButtJoint
-      Joint <|-- YButtJoint
+      ClusterJoint <|-- YButtJoint
       Joint <|-- TBirdsmouthJoint
       Joint <|-- LMiterJoint
       Joint <|-- LapJoint
@@ -397,7 +400,7 @@ classDiagram
       LapJoint <|-- LLapJoint
       LapJoint <|-- XLapJoint
       LapJoint <|-- LFrenchRidgeLapJoint
-      Joint <|-- BallNodeJoint
+      ClusterJoint <|-- BallNodeJoint
       Joint <|-- TDovetailJoint
       Joint <|-- TStepJoint
       Joint <|-- MortiseTenonJoint
@@ -407,7 +410,6 @@ classDiagram
       Joint <|-- ISimpleScarf
       Joint <|-- XNotchJoint
       Joint <|-- PlateJoint
-      PlateJoint <|-- PlateJointCandidate
       PlateJoint <|-- PlateButtJoint
       PlateButtJoint <|-- PlateLButtJoint
       PlateButtJoint <|-- PlateTButtJoint

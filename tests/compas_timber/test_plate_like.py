@@ -9,8 +9,13 @@ from compas.data import json_dumps
 from compas.data import json_loads
 from compas.tolerance import TOL
 
-from compas_timber.elements import PlateGeometry
+from compas_timber.elements import Plate
 from compas_timber.elements import global_outlines_to_local
+
+
+def PlateGeometry(outline_a, outline_b):
+    # the plate geometry now lives on the plate itself (PlateLike); a plate at the origin has local == model outlines
+    return Plate(local_outline_a=outline_a, local_outline_b=outline_b)
 
 
 def test_plate_geometry_serialization():
@@ -76,7 +81,7 @@ def test_compute_shape_no_openings():
     polyline_b = Polyline([Point(0, 0, 1), Point(0, 20, 1), Point(10, 20, 1), Point(10, 0, 1), Point(0, 0, 1)])
     pg = PlateGeometry(polyline_a, polyline_b)
 
-    brep = pg.compute_shape()
+    brep = pg.compute_plate_shape()
 
     assert len(brep.faces) == 6
     assert brep.is_solid
@@ -89,10 +94,10 @@ def test_compute_shape_applies_edge_extensions():
     polyline_a = Polyline([Point(0, 0, 0), Point(0, 20, 0), Point(10, 20, 0), Point(10, 0, 0), Point(0, 0, 0)])
     polyline_b = Polyline([Point(0, 0, 1), Point(0, 20, 1), Point(10, 20, 1), Point(10, 0, 1), Point(0, 0, 1)])
     pg = PlateGeometry(polyline_a, polyline_b)
-    unextended_volume = pg.compute_shape().volume
+    unextended_volume = pg.compute_plate_shape().volume
 
     pg.set_extension_plane(3, Plane([0, 0, 0], [0, -1, -1]))
-    extended_brep = pg.compute_shape()
+    extended_brep = pg.compute_plate_shape()
 
     # the extension enlarges outline_b, so if apply_edge_extensions ran, the solid must be bigger
     assert extended_brep.volume > unextended_volume
@@ -120,7 +125,7 @@ def test_compute_shape_produces_solid_with_correct_volume():
     outline_b = Polyline([Point(0, 0, 1), Point(10, 0, 1), Point(10, 5, 1), Point(0, 5, 1), Point(0, 0, 1)])
     pg = PlateGeometry(outline_a, outline_b)
 
-    brep = pg.compute_shape()
+    brep = pg.compute_plate_shape()
 
     expected_volume = 10 * 5 * 1  # length * width * thickness
     assert TOL.is_close(brep.volume, expected_volume)

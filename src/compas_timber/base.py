@@ -5,43 +5,12 @@ from compas.geometry import Line
 from compas.geometry import PlanarSurface
 from compas.geometry import Transformation
 from compas.geometry import Vector
+from compas_joining.base import ELEMENT_CACHE  # noqa: F401
+from compas_joining.base import MODEL_CACHE
+from compas_joining.base import RigidPlacement  # noqa: F401
+from compas_joining.base import clear_element_cache
+from compas_joining.base import clear_model_cache  # noqa: F401
 from compas_model.elements import Element
-
-# Cached attributes, in two tiers. Element classes extend these with their own in class attributes of the same name.
-# Element tier: derived from the element's own data (its geometry, features, transformation).
-ELEMENT_CACHE = ("_elementgeometry",)
-# Model tier: derived from the element's placement in the model, i.e. also from its ancestors' transformations.
-MODEL_CACHE = ("_modeltransformation", "_modelgeometry", "_aabb", "_obb", "_collision_mesh", "_point", "_surface_mesh", "_volumetric_mesh")
-
-
-def clear_element_cache(element):
-    """Clear the cached data of `element` after its own data changed (geometry, features, transformation).
-
-    Its model-space data is derived from it, so this also calls :func:`clear_model_cache`.
-
-    Parameters
-    ----------
-    element : :class:`compas_model.elements.Element`
-
-    """
-    for name in getattr(element, "ELEMENT_CACHE", ELEMENT_CACHE):
-        setattr(element, name, None)
-    clear_model_cache(element)
-
-
-def clear_model_cache(element):
-    """Clear the cached model-space data of `element` and of all its descendants, after its placement changed.
-
-    The descendants' placement is composed from `element`'s, so their model-space data is cleared too.
-
-    Parameters
-    ----------
-    element : :class:`compas_model.elements.Element`
-
-    """
-    for e in [node.element for node in element.treenode.traverse()] if element.treenode else [element]:
-        for name in getattr(e, "MODEL_CACHE", MODEL_CACHE):
-            setattr(e, name, None)
 
 
 class TimberElement(Element, abc.ABC):
@@ -52,18 +21,15 @@ class TimberElement(Element, abc.ABC):
     Parameters
     ----------
     frame : :class:`compas.geometry.Frame`, optional
-        The frame representing the beam's local coordinate system in its hierarchical context.
+        The frame representing the element's local coordinate system in its hierarchical context.
         Defaults to ``None``, in which case the world coordinate system is used.
-    length : float
-        Length of the timber element.
-    width : float
-        Width of the timber element.
-    height : float
-        Height of the timber element.
     features : list[:class:`~compas_timber.fabrication.Feature`], optional
         List of features to apply to this element.
     **kwargs : dict, optional
         Additional keyword arguments.
+
+    Concrete elements provide ``length``, ``width``, ``height`` and ``blank``, from which the BTLx reference
+    sides are derived.
 
     Attributes
     ----------
@@ -93,20 +59,15 @@ class TimberElement(Element, abc.ABC):
         # the *local*, parent-relative placement - so for a nested element (a child of another element in the
         # model tree), storing the world frame would double-apply the ancestor's transformation on deserialization.
         data["frame"] = Frame.from_transformation(self.transformation)
-        data["length"] = self.length
-        data["width"] = self.width
-        data["height"] = self.height
         data["features"] = [f for f in self.features if not f.is_joinery]  # type: ignore
         data.update(self.attributes)
         return data
 
-    def __init__(self, frame, length, width, height, features=None, **kwargs):
+    def __init__(self, frame=None, features=None, **kwargs):
+        frame = frame if frame is not None else Frame.worldXY()
         super().__init__(transformation=Transformation.from_frame(frame), features=features)
         self.attributes = {}
         self.attributes.update(kwargs)
-        self.length = length
-        self.width = width
-        self.height = height
         self._blank = None
         self._ref_frame = None
         self.debug_info = []

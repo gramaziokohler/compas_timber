@@ -2,8 +2,9 @@ from compas.data import Data
 from compas.data import json_dump
 from compas.data import json_load
 from compas.geometry import Frame
+from compas_joining.model import JointModel
 
-from compas_timber.model import TimberModel
+from compas_timber.elements import Beam
 
 
 class Actor(object):
@@ -285,8 +286,8 @@ class SimpleSequenceGenerator(object):
 
     @property
     def result(self):
-        if isinstance(self.model, TimberModel):
-            elements = self.model.beams
+        if isinstance(self.model, JointModel):
+            elements = self.model.find_all_elements_of_type(Beam)
         else:
             elements = self.model.elements()
         plan = BuildingPlan()

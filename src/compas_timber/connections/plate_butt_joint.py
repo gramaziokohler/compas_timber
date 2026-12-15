@@ -1,5 +1,5 @@
-from .joint import JointTopology
 from .plate_joint import PlateJoint
+from .solver import JointTopology
 
 
 class PlateButtJoint(PlateJoint):

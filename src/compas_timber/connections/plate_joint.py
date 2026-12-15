@@ -8,8 +8,14 @@ from compas_timber.errors import BeamJoiningError
 from compas_timber.utils import get_polyline_segment_perpendicular_vector
 
 from .joint import Joint
-from .joint import JointTopology
+from .solver import JointTopology
 from .solver import PlateConnectionSolver
+
+
+def _edge_index(candidate, plate):
+    # the joined outline segment of `plate`, as found by topology finding, or None (e.g. for the face plate)
+    info = candidate.info_for(plate) if candidate.topology_info is not None else None
+    return getattr(info, "edge_index", None)
 
 
 class PlateJoint(Joint, ABC):
@@ -157,10 +163,8 @@ class PlateJoint(Joint, ABC):
             The instance of the created joint.
 
         """
-        if reordered_elements and candidate.elements[0] != reordered_elements[0]:  # plates are in different order, reverse segment indices
-            kwargs.update({"a_segment_index": candidate.b_segment_index, "b_segment_index": candidate.a_segment_index})  # pass reversed segment indices from candidate
-        else:
-            kwargs.update({"a_segment_index": candidate.a_segment_index, "b_segment_index": candidate.b_segment_index})  # pass segment indices from candidate
+        plate_a, plate_b = reordered_elements or candidate.elements
+        kwargs.update({"a_segment_index": _edge_index(candidate, plate_a), "b_segment_index": _edge_index(candidate, plate_b)})
         return super(PlateJoint, cls).promote_joint_candidate(model, candidate, reordered_elements=reordered_elements, **kwargs)
 
     def add_extensions(self):
