@@ -913,10 +913,6 @@ class BTLxProcessing(Data, ABC):
         Mapping of BTLx XML attribute names to Python attribute names.
     HEADER_ATTRIBUTE_MAP : dict
         Mapping of BTLx XML header attribute names (in XML attributes) to Python parameter names with converters.
-    HAS_REFERENCE_PLANE : bool
-        Whether the processing is placed on a reference side (BTLx ``ProcessingType``) and is written with a ``ReferencePlaneID``.
-        False for processings that extend ``ProcessingBaseType`` in the BTLx schema and are placed in the part's own
-        coordinate system (e.g. :class:`~compas_timber.fabrication.Chamfer`): their ``ref_side_index`` is always None.
     is_joinery : bool
         If True, the process is a result of joinery process.
     params : :class:`~compas_timber.fabrication.BTLxProcessingParams`
@@ -940,8 +936,6 @@ class BTLxProcessing(Data, ABC):
         "Name": ("name", str),
         "Process": ("process", bool),
     }
-
-    HAS_REFERENCE_PLANE = True
 
     @property
     def __data__(self):
@@ -1595,24 +1589,6 @@ class AlignmentType(object):
     LEFT = "left"
     RIGHT = "right"
     CENTER = "center"
-
-
-class ChamferExitType(object):
-    """Enum for the shape of a chamfer's exit at a limited end.
-
-    Attributes
-    ----------
-    ORTHOGONAL : literal("orthogonal")
-        The chamfer ends with a face perpendicular to the element's length axis.
-    ANGULAR : literal("angular")
-        The chamfer runs out along a 45 degree slope.
-    ROUND : literal("round")
-        The chamfer runs out along an arc.
-    """
-
-    ORTHOGONAL = "orthogonal"
-    ANGULAR = "angular"
-    ROUND = "round"
 
 
 class ChamferExitType(object):

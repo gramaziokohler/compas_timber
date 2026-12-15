@@ -1,7 +1,5 @@
 import pytest
 
-import pytest
-
 from collections import OrderedDict
 
 from compas.geometry import Point
