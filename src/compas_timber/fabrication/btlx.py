@@ -894,7 +894,7 @@ class BTLxProcessing(Data, ABC):
 
     @property
     def __data__(self):
-        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id, "is_joinery": self.is_joinery}
         if self._user_attributes:
             data["user_attributes"] = list(self._user_attributes)
         return data
