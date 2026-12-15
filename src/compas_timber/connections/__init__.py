@@ -10,6 +10,7 @@ from .l_miter import LMiterJoint
 from .l_french_ridge_lap import LFrenchRidgeLapJoint
 from .lap_joint import LapJoint
 from .joint_candidate import JointCandidate
+from .joint_candidate import PlateJointCandidate
 from .solver import ConnectionSolver
 from .solver import PlateConnectionSolver
 from .solver import JointTopology
@@ -72,6 +73,7 @@ __all__ = [
     "LLapJoint",
     "ILapJoint",
     "JointCandidate",
+    "PlateJointCandidate",
     "LFrenchRidgeLapJoint",
     "JointTopology",
     "ConnectionSolver",

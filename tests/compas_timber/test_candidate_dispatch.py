@@ -3,9 +3,8 @@ from compas.geometry import Point
 from compas.geometry import Polyline
 
 from compas_timber.connections import get_connection_candidate
-from compas_joining.connections.dispatch import beam_connection_candidate
-from compas_joining.connections.dispatch import plate_connection_candidate
-
+from compas_timber.connections.candidate_dispatch import _beam_connection_candidate
+from compas_timber.connections.candidate_dispatch import _plate_connection_candidate
 from compas_timber.connections.candidate_dispatch import find_connection_handler
 from compas_timber.elements import Beam
 from compas_timber.elements import Plate
@@ -23,15 +22,15 @@ def plate():
 
 
 def test_find_connection_handler_beam_beam(beam):
-    assert find_connection_handler(beam, beam) == (beam_connection_candidate, False)
+    assert find_connection_handler(beam, beam) is _beam_connection_candidate
 
 
 def test_find_connection_handler_plate_plate(plate):
-    assert find_connection_handler(plate, plate) == (plate_connection_candidate, False)
+    assert find_connection_handler(plate, plate) is _plate_connection_candidate
 
 
 def test_find_connection_handler_unsupported_pair_returns_none(beam, plate):
-    assert find_connection_handler(beam, plate) == (None, False)
+    assert find_connection_handler(beam, plate) is None
 
 
 def test_get_connection_candidate_unsupported_pair_returns_none_without_solving(beam, plate):

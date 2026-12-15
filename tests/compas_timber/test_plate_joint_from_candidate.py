@@ -2,23 +2,12 @@ import pytest
 
 from compas.geometry import Point
 
-from compas_timber.connections import JointCandidate
-from compas_timber.connections import PlateTopologyInfo
-from compas_timber.connections import TopologyInfo
+from compas_timber.connections import PlateJointCandidate
 from compas_timber.connections import JointTopology
 from compas_timber.connections import PlateLButtJoint
 from compas_timber.connections.solver import PlateSolverResult
 from compas_timber.elements import Plate
 from compas_timber.model import TimberModel
-
-
-def plate_candidate(plate_a, plate_b, topology, a_segment_index=None, b_segment_index=None):
-    """A plate joint candidate as topology finding makes it: the joined edge of each plate in its topology info."""
-    infos = {}
-    for plate, index in ((plate_a, a_segment_index), (plate_b, b_segment_index)):
-        role = "edge" if index is not None else "face"
-        infos[str(plate.guid)] = PlateTopologyInfo(role=role, edge_index=index)
-    return JointCandidate(plate_a, plate_b, topology_info=TopologyInfo(topology, element_topo_info=infos))
 
 
 @pytest.fixture
@@ -45,13 +34,13 @@ def model():
 def generic_plate_joint_with_plates(model):
     """Create a generic plate joint connecting two plates."""
     plate1, plate2 = model.plates
-    generic_plate_joint = plate_candidate(plate1, plate2, JointTopology.TOPO_L, a_segment_index=1, b_segment_index=0)
+    generic_plate_joint = PlateJointCandidate(plate_a=plate1, plate_b=plate2, topology=JointTopology.TOPO_L, a_segment_index=1, b_segment_index=0)
     model.add_joint_candidate(generic_plate_joint)
     return model, generic_plate_joint, plate1, plate2
 
 
 def test_from_generic_plate_joint_with_attributes(generic_plate_joint_with_plates):
-    """Test conversion from plate joint candidate preserves attributes."""
+    """Test conversion from PlateJointCandidate preserves attributes."""
     model, generic_plate_joint, plate1, plate2 = generic_plate_joint_with_plates
 
     # Convert generic plate joint to specific plate joint
@@ -64,19 +53,25 @@ def test_from_generic_plate_joint_with_attributes(generic_plate_joint_with_plate
 
     # Verify attributes were preserved
     assert joint.topology == generic_plate_joint.topology
-    assert joint.a_segment_index == 1
-    assert joint.b_segment_index == 0
+    assert joint.a_segment_index == generic_plate_joint.a_segment_index
+    assert joint.b_segment_index == generic_plate_joint.b_segment_index
 
     # Verify the original generic joint was removed
     assert generic_plate_joint not in model.joints
 
 
 def test_from_generic_plate_joint_without_b_segment_index(model):
-    """Test conversion from plate joint candidate without b_segment_index."""
+    """Test conversion from PlateJointCandidate without b_segment_index."""
     plate1, plate2 = model.plates
 
     # Create generic plate joint without b_segment_index
-    generic_plate_joint = plate_candidate(plate1, plate2, JointTopology.TOPO_T, a_segment_index=1, b_segment_index=None)
+    generic_plate_joint = PlateJointCandidate(
+        plate_a=plate1,
+        plate_b=plate2,
+        topology=JointTopology.TOPO_T,
+        a_segment_index=1,
+        b_segment_index=None,  # Explicitly None
+    )
     model.add_joint_candidate(generic_plate_joint)
 
     # Convert to specific joint
@@ -90,13 +85,13 @@ def test_from_generic_plate_joint_without_b_segment_index(model):
 
 
 def test_plate_joint_from_generic_joint_topology_solver_not_called_when_attributes_set(model, mocker):
-    """Test that PlateConnectionSolver.find_topology is NOT called when plate joint candidate already has topology and segment indices set."""
+    """Test that PlateConnectionSolver.find_topology is NOT called when PlateJointCandidate already has topology and segment indices set."""
     from compas_timber.connections.solver import PlateConnectionSolver
 
     plate1, plate2 = model.plates
 
     # Create generic plate joint with all required attributes already set
-    generic_plate_joint = plate_candidate(plate1, plate2, JointTopology.TOPO_EDGE_EDGE, a_segment_index=1, b_segment_index=0)
+    generic_plate_joint = PlateJointCandidate(plate_a=plate1, plate_b=plate2, topology=JointTopology.TOPO_EDGE_EDGE, a_segment_index=1, b_segment_index=0)
     model.add_joint_candidate(generic_plate_joint)
 
     # Mock the PlateConnectionSolver.find_topology method
@@ -119,7 +114,7 @@ def test_plate_joint_from_generic_joint_topology_solver_not_called_when_attribut
 
 
 def test_plate_joint_from_generic_joint_topology_solver_called_when_attributes_missing(model, mocker):
-    """Test that PlateConnectionSolver.find_topology IS called when plate joint candidate has missing segment indices."""
+    """Test that PlateConnectionSolver.find_topology IS called when PlateJointCandidate has missing segment indices."""
     from compas_timber.connections.solver import PlateConnectionSolver
 
     plate1, plate2 = model.plates
