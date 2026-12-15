@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Removed a dead frame assignment in `TButtJoint.fastener_anchors`.
 * `SimpleBeamSegmentGenerator` now splits beams at the closest points between the centerlines of each joint interaction and at the points in the beam's `support_points` attribute, along the beam's `effective_centerline()`. Interactions with elements that have no centerline, such as fasteners, are skipped.
 * `SimpleJointConnectorGenerator` now connects the beams' `effective_centerline()`s, and takes `max_candidate_connector_distance` (10 mm by default) and `use_candidate_connectors` to limit or skip connectors derived from joint candidates.
+* Fixed `BTLxProcessing.__data__` and the protobuf processing messages not saving `is_joinery`: a user's own feature was read back as joinery and lost on the next save.
 
 ### Removed
 

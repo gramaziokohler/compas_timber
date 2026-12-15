@@ -86,6 +86,19 @@ def test_ref_side_index_and_priority_roundtrip():
     assert other.priority == 2
 
 
+def test_is_joinery_roundtrip():
+    """The inherited is_joinery flag is copied into every message."""
+    assert assert_lossless(JackRafterCut(start_x=10.0, is_joinery=False)).is_joinery is False
+    assert assert_lossless(JackRafterCut(start_x=10.0)).is_joinery is True
+
+
+def test_free_contour_is_joinery_roundtrip():
+    """FreeContour has its own serializer, which carries is_joinery too."""
+    polyline = Polyline([Point(0, 0, 0), Point(100, 0, 0), Point(100, 100, 0), Point(0, 0, 0)])
+    other = assert_lossless(FreeContour(Contour(polyline, depth=10.0), is_joinery=False))
+    assert other.is_joinery is False
+
+
 def test_free_contour_with_contour_roundtrip():
     """FreeContour's contour_param_object is a oneof over Contour / DualContour."""
     polyline = Polyline([Point(0, 0, 0), Point(100, 0, 0), Point(100, 100, 0), Point(0, 0, 0)])
