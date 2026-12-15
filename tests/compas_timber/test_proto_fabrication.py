@@ -13,6 +13,8 @@ from compas_pb import pb_load_bts
 
 from compas_timber.elements import Beam
 from compas_timber.fabrication import BTLxFromGeometryDefinition
+from compas_timber.fabrication import Chamfer
+from compas_timber.fabrication import ChamferExitType
 from compas_timber.fabrication import Contour
 from compas_timber.fabrication import DoubleCut
 from compas_timber.fabrication import Drilling
@@ -72,6 +74,15 @@ def test_lap_machining_limits_roundtrip():
     lap = Lap(start_x=10.0, start_y=0.0, length=100.0, width=50.0, depth=20.0)
     other = assert_lossless(lap)
     assert other.machining_limits.limits == lap.machining_limits.limits
+
+
+def test_chamfer_roundtrip():
+    chamfer = Chamfer(start_x=10.0, start_limited=True, length=100.0, depth=20.0, chamfer_edge_23=False, chamfer_exit=ChamferExitType.ROUND)
+    other = assert_lossless(chamfer)
+    assert other.chamfer_edge_23 is False
+    assert other.chamfer_edge_12 is True
+    assert other.ref_side_index is None
+    assert other.chamfer_exit == ChamferExitType.ROUND
 
 
 def test_slot_roundtrip():

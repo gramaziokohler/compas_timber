@@ -806,8 +806,10 @@ class BTLxProcessing(Data, ABC):
 
     Attributes
     ----------
-    ref_side_index : int
-        The reference side, zero-based, index of the element to be cut. 0-5 correspond to RS1-RS6. Defaults to 0 (RS1).
+    ref_side_index : int or None
+        The reference side, zero-based, index of the element to be cut. 0-5 correspond to RS1-RS6.
+        Falls back to 0 (RS1) when not given. None only for processings without a reference side
+        (e.g. :class:`~compas_timber.fabrication.Chamfer`), which are written without a ``ReferencePlaneID``.
     priority : int
         The priority of the process.
     process_id : int
@@ -852,7 +854,7 @@ class BTLxProcessing(Data, ABC):
         self._ref_side_index = None
         self._priority = priority
         self._process_id = process_id
-        self.ref_side_index = ref_side_index or 0
+        self.ref_side_index = ref_side_index
         self.subprocessings = None
         self._is_joinery = is_joinery
         self._name = name
@@ -879,6 +881,11 @@ class BTLxProcessing(Data, ABC):
 
     @ref_side_index.setter
     def ref_side_index(self, value):
+        # TODO: remove the RS1 fallback and require an explicit reference side, as ReferencePlaneID is essential in BTLx.
+        # None would then only mean "no reference side" and processings like Chamfer would not need to override this.
+        # Breaking change (direct constructors, serialized data without a side): deprecate first.
+        if value is None:
+            value = 0  # fallback: RS1
         value_ = int(value)
         if value_ < 0 or value_ > 5:
             raise ValueError("Reference side index must be between 0 and 5, inclusive.")
@@ -986,7 +993,8 @@ class BTLxProcessingParams(object):
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
         result["ProcessID"] = str(self._instance.process_id)
-        result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
+        if self._instance.ref_side_index is not None:
+            result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
 
         # Add optional header attributes if set
         if self._instance.tool_id is not None:
@@ -1257,6 +1265,24 @@ class AlignmentType(object):
     LEFT = "left"
     RIGHT = "right"
     CENTER = "center"
+
+
+class ChamferExitType(object):
+    """Enum for the shape of a chamfer's exit at a limited end.
+
+    Attributes
+    ----------
+    ORTHOGONAL : literal("orthogonal")
+        The chamfer ends with a face perpendicular to the element's length axis.
+    ANGULAR : literal("angular")
+        The chamfer runs out along a 45 degree slope.
+    ROUND : literal("round")
+        The chamfer runs out along an arc.
+    """
+
+    ORTHOGONAL = "orthogonal"
+    ANGULAR = "angular"
+    ROUND = "round"
 
 
 class Contour(Data):

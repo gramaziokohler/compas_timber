@@ -482,6 +482,7 @@ _PROCESSINGS = [
     "LongitudinalCut",
     "SimpleScarf",
     "Text",
+    "Chamfer",
 ]
 for _n in _PROCESSINGS:
     register(getattr(_fab, _n), getattr(fabrication_pb2, _n + "Data"))
