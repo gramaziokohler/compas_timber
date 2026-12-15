@@ -9,9 +9,9 @@ import "compas_timber/proto/common.proto";
 // BTLx processings (compas_timber.fabrication).
 //
 // Proto has no inheritance, so the fields of the BTLxProcessing base class
-// (ref_side_index, priority, process_id) are copied into every concrete
+// (ref_side_index, priority, process_id, is_joinery) are copied into every concrete
 // message, along with the guid/name carried by the compas serialization
-// envelope. Field numbers 1-5 are reserved for those; processing-specific
+// envelope. Field numbers 1-9 are reserved for those; processing-specific
 // fields start at 10.
 //
 // Scalars are `optional` so that a None in __data__ round-trips as absent
@@ -40,6 +40,7 @@ message JackRafterCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -54,6 +55,7 @@ message DoubleCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -69,6 +71,7 @@ message DrillingData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double angle = 12;
@@ -84,6 +87,7 @@ message LapData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -106,6 +110,7 @@ message MortiseData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -127,6 +132,7 @@ message TenonData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -150,6 +156,7 @@ message PocketData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -172,6 +179,7 @@ message SlotData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -193,6 +201,7 @@ message StepJointData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double strut_inclination = 12;
@@ -210,6 +219,7 @@ message StepJointNotchData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -231,6 +241,7 @@ message DovetailTenonData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -256,6 +267,7 @@ message DovetailMortiseData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double start_depth = 12;
@@ -280,6 +292,7 @@ message FrenchRidgeLapData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double angle = 12;
@@ -294,6 +307,7 @@ message BirdsMouthData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double start_y = 12;
@@ -322,6 +336,7 @@ message LongitudinalCutData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double inclination = 12;
@@ -341,6 +356,7 @@ message SimpleScarfData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional string orientation = 10;
   optional double start_x = 11;
   optional double length = 12;
@@ -357,6 +373,7 @@ message TextData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   optional double start_x = 10;
   optional double start_y = 11;
   optional double angle = 12;
@@ -375,6 +392,7 @@ message FreeContourData {
   optional int32 ref_side_index = 3;
   optional int32 priority = 4;
   optional int32 process_id = 5;
+  optional bool is_joinery = 6;
   oneof contour_param_object {
     ContourData contour = 10;
     DualContourData dual_contour = 11;
