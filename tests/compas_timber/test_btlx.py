@@ -556,6 +556,19 @@ def test_btlx_reader_with_processings():
     assert TOL.is_close(feature_read.inclination, original_feature.inclination)
 
 
+def test_btlx_reader_processings_are_not_joinery():
+    """No joint makes a processing read from BTLx again, so it is kept when the beam is saved."""
+    model = TimberModel()
+    beam = Beam(Frame.worldXY(), length=1000, width=100, height=120)
+    beam.features.append(JackRafterCut(orientation=OrientationType.END, start_x=50.0))
+    model.add_element(beam)
+
+    beam_read = BTLxReader().xml_to_model(BTLxWriter().model_to_xml(model)).beams[0]
+
+    assert beam_read.features[0].is_joinery is False
+    assert len(json_loads(json_dumps(beam_read)).features) == 1
+
+
 @pytest.mark.parametrize(
     "dimensions, expected_type",
     [

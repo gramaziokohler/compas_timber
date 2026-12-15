@@ -289,9 +289,9 @@ class BTLxReader(object):
                         raise BTLxParsingError("No deserializer found for type: {}".format(child_name), processing_type=processing_name)
                     kwargs[python_name] = deserializer(child)
 
-        # Create processing instance
+        # Create processing instance. It is not joinery: no joint in the model makes it again, so it must be saved with the element.
         try:
-            processing = processing_class(**kwargs)
+            processing = processing_class(is_joinery=False, **kwargs)
         except Exception as e:
             raise BTLxParsingError("Failed to instantiate {}: {}".format(processing_name, e), processing_type=processing_name)
 

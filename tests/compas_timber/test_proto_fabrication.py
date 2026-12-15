@@ -139,6 +139,12 @@ def test_processing_group_roundtrip_with_nested_groups():
     assert other.user_attributes == [("Note", "check")]
 
 
+def test_processing_group_keeps_is_joinery():
+    group = ProcessingGroup("Cuts", [JackRafterCut(start_x=100.0)], is_joinery=False)
+
+    assert assert_lossless(group).is_joinery is False
+
+
 def test_processing_group_subclass_is_read_back_as_a_processing_group():
     class Notch(ProcessingGroup):
         GROUP_NAME = "Notch"

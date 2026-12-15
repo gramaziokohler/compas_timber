@@ -157,6 +157,15 @@ def test_group_survives_serialization(group):
     assert [(p.orientation, p.start_x, p.ref_side_index) for p in restored.subprocessings] == [("start", 100.0, 0), ("end", 900.0, 1)]
 
 
+def test_group_keeps_is_joinery_over_serialization():
+    from compas.data import json_dumps
+    from compas.data import json_loads
+
+    group = ProcessingGroup("Cuts", [JackRafterCut(start_x=100.0)], is_joinery=False)
+
+    assert json_loads(json_dumps(group)).is_joinery is False
+
+
 def test_group_needs_a_name():
     with pytest.raises(ValueError):
         ProcessingGroup(subprocessings=[JackRafterCut()])
