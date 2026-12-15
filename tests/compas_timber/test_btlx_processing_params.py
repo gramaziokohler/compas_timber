@@ -93,7 +93,6 @@ class _MockProcessingWithoutReferenceSide(BTLxProcessing):
     """Mock processing class without a reference side (BTLx ProcessingBaseType) for testing."""
 
     PROCESSING_NAME = "MockProcessingWithoutReferenceSide"
-    HAS_REFERENCE_PLANE = False
     ATTRIBUTE_MAP = {
         "TestFloat": AttributeSpec("test_float"),
     }
@@ -111,6 +110,15 @@ class _MockProcessingWithoutReferenceSide(BTLxProcessing):
         data = super(_MockProcessingWithoutReferenceSide, self).__data__
         data["test_float"] = self.test_float
         return data
+
+    @property
+    def ref_side_index(self):
+        return None
+
+    @ref_side_index.setter
+    def ref_side_index(self, value):
+        if value is not None:
+            raise ValueError("no reference side")
 
 
 # --- as_dict() ---
@@ -299,12 +307,7 @@ def test_free_contour_params_contour_passthrough():
     assert result["Contour"].depth == 5.0
 
 
-# --- reference side (HAS_REFERENCE_PLANE) ---
-
-
-def test_has_reference_plane_defaults_to_true():
-    assert BTLxProcessing.HAS_REFERENCE_PLANE is True
-    assert _MockProcessingWithReferenceSide.HAS_REFERENCE_PLANE is True
+# --- reference side ---
 
 
 def test_ref_side_index_falls_back_to_rs1():
