@@ -51,7 +51,6 @@ def test_chamfer_header_has_no_reference_plane():
 
 
 def test_chamfer_has_no_ref_side_index():
-    assert Chamfer.HAS_REFERENCE_PLANE is False
     assert Chamfer().ref_side_index is None
     with pytest.raises(ValueError):
         Chamfer(ref_side_index=0)

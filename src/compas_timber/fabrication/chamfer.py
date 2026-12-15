@@ -25,7 +25,7 @@ class Chamfer(BTLxProcessing):
     A chamfer cuts a 45 degree bevel along any of the four longitudinal edges of the part.
     Unlike most processings, the edges are named in the part's own coordinate system: a Chamfer extends ``ProcessingBaseType``
     in the BTLx schema and has no reference side. Its ``ref_side_index`` is always None and it is written to BTLx without
-    a ``ReferencePlaneID`` (``HAS_REFERENCE_PLANE`` is False).
+    a ``ReferencePlaneID``.
 
     Parameters
     ----------
@@ -67,7 +67,6 @@ class Chamfer(BTLxProcessing):
     """
 
     PROCESSING_NAME = "Chamfer"  # type: ignore
-    HAS_REFERENCE_PLANE = False
     ATTRIBUTE_MAP = {
         "StartX": AttributeSpec("start_x", float),
         "StartLimited": AttributeSpec("start_limited", bool),
@@ -148,6 +147,15 @@ class Chamfer(BTLxProcessing):
     ########################################################################
     # Properties
     ########################################################################
+
+    @property
+    def ref_side_index(self) -> None:
+        return None
+
+    @ref_side_index.setter
+    def ref_side_index(self, value: None) -> None:
+        if value is not None:
+            raise ValueError("Chamfer has no reference side, ref_side_index must be None.")
 
     @property
     def start_x(self) -> float:
