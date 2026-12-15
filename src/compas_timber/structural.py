@@ -7,5 +7,3 @@ Structural data is no longer stored on the model graph: it lives in a
 
 from compas_joining.structural import *  # noqa: F401,F403
 from compas_joining.structural import __all__  # noqa: F401
-from compas_joining.structural.analysis import _get_open_points  # noqa: F401
-from compas_joining.structural.analysis import _get_plate_center_outline  # noqa: F401

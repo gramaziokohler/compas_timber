@@ -14,6 +14,9 @@ from compas_timber.elements import Beam
 from compas_timber.elements import Plate
 from compas_timber.fasteners import Fastener
 from compas_timber.model import TimberModel
+from compas_joining.structural.analysis import _get_open_points
+from compas_joining.structural.analysis import _get_plate_center_outline
+
 from compas_timber.structural import PlateStructuralElementSolver
 from compas_timber.structural import SimpleBeamSegmentGenerator
 from compas_timber.structural import SimpleJointConnectorGenerator
@@ -21,8 +24,6 @@ from compas_timber.structural import StructuralGraph
 from compas_timber.structural import StructuralSurface
 from compas_timber.structural import StructuralSurfaceLine
 from compas_timber.structural import effective_centerline
-from compas_timber.structural import _get_open_points
-from compas_timber.structural import _get_plate_center_outline
 
 
 def _plate(points, thickness=20.0):
@@ -43,8 +44,8 @@ def l_corner_model():
 
 def _solve(model):
     solver = PlateStructuralElementSolver()
-    surfaces, joints = solver.add_structural_surfaces(model)
-    lines = solver.add_joint_structural_lines(model, joints)
+    surfaces, joints = solver.add_structural_surfaces(model.structural)
+    lines = solver.add_joint_structural_lines(model.structural, joints)
     return surfaces, lines
 
 
@@ -73,7 +74,7 @@ def test_structural_surface_parent_plate_guid(l_corner_model):
     model, plate_a, _ = l_corner_model
     _solve(model)
 
-    surface = model.get_plate_structural_surfaces(plate_a)[0]
+    surface = model.structural.get_plate_structural_surfaces(plate_a)[0]
 
     assert surface.parent_plate is plate_a
     assert surface.parent_plate_guid == str(plate_a.guid)
@@ -91,8 +92,8 @@ def test_surface_frame_normal_is_plate_normal(l_corner_model):
     model, plate_a, plate_b = l_corner_model
     _solve(model)
 
-    normal_a = model.get_plate_structural_surfaces(plate_a)[0].frame.normal
-    normal_b = model.get_plate_structural_surfaces(plate_b)[0].frame.normal
+    normal_a = model.structural.get_plate_structural_surfaces(plate_a)[0].frame.normal
+    normal_b = model.structural.get_plate_structural_surfaces(plate_b)[0].frame.normal
 
     assert TOL.is_close(abs(normal_a.dot(Vector.Zaxis())), 1.0)
     assert TOL.is_close(abs(normal_b.dot(Vector.Xaxis())), 1.0)
@@ -107,7 +108,7 @@ def test_connection_line_is_the_joined_edge(l_corner_model):
 
     # the joined edge runs along y at the end of plate_a, in the mid-plane of plate_b
     line = lines[0].line
-    surface_b = model.get_plate_structural_surfaces(plate_b)[0]
+    surface_b = model.structural.get_plate_structural_surfaces(plate_b)[0]
     for point in (line.start, line.end):
         assert TOL.is_zero(Vector.from_start_end(surface_b.frame.point, point).dot(surface_b.frame.normal))
     assert TOL.is_close(abs(line.direction.dot(Vector.Yaxis())), 1.0)
@@ -125,8 +126,8 @@ def test_square_plate_is_stretched_to_its_joint():
 
     _, lines = _solve(model)
 
-    surface_a = model.get_plate_structural_surfaces(plate_a)[0]
-    surface_b = model.get_plate_structural_surfaces(plate_b)[0]
+    surface_a = model.structural.get_plate_structural_surfaces(plate_a)[0]
+    surface_b = model.structural.get_plate_structural_surfaces(plate_b)[0]
     bottom_z = min(point.z for point in surface_b.outline.points)
     assert TOL.is_close(bottom_z, surface_a.frame.point.z)
     assert len(lines) == 2
@@ -150,8 +151,8 @@ def test_plates_joined_along_their_long_edges_are_stretched(long_edge_l_model):
     model, floor, wall = long_edge_l_model
     _, lines = _solve(model)
 
-    floor_surface = model.get_plate_structural_surfaces(floor)[0]
-    wall_surface = model.get_plate_structural_surfaces(wall)[0]
+    floor_surface = model.structural.get_plate_structural_surfaces(floor)[0]
+    wall_surface = model.structural.get_plate_structural_surfaces(wall)[0]
     floor_mid_z = floor_surface.frame.point.z
     wall_mid_y = wall_surface.frame.point.y
 
@@ -182,8 +183,8 @@ def test_through_plate_of_a_t_joint_is_not_stretched():
     before = [Point(*point) for point in _get_open_points(_get_plate_center_outline(floor))]
     _solve(model)
 
-    floor_surface = model.get_plate_structural_surfaces(floor)[0]
-    wall_surface = model.get_plate_structural_surfaces(wall)[0]
+    floor_surface = model.structural.get_plate_structural_surfaces(floor)[0]
+    wall_surface = model.structural.get_plate_structural_surfaces(wall)[0]
     after = _get_open_points(floor_surface.outline)
     assert all(TOL.is_zero(a.distance_to_point(b)) for a, b in zip(before, after))
     assert TOL.is_close(min(point.z for point in wall_surface.outline.points), floor_surface.frame.point.z)
@@ -195,7 +196,7 @@ def test_through_plate_of_a_t_joint_is_not_stretched():
 
 
 def _stored_surface_lines(model):
-    return [lines for _, _, lines in model.surface_line_items()]
+    return [lines for _, _, lines in model.structural.surface_line_items()]
 
 
 def test_add_structural_surface_lines_reverse_order(l_corner_model):
@@ -203,8 +204,8 @@ def test_add_structural_surface_lines_reverse_order(l_corner_model):
     line = StructuralSurfaceLine(Line(Point(0, 0, 0), Point(1, 0, 0)))
 
     # the interaction is stored in one order only, both orders must reach it
-    model.add_structural_surface_lines(plate_a, plate_b, [line])
-    model.add_structural_surface_lines(plate_b, plate_a, [line])
+    model.structural.add_structural_surface_lines(plate_a, plate_b, [line])
+    model.structural.add_structural_surface_lines(plate_b, plate_a, [line])
 
     assert _stored_surface_lines(model) == [[line, line]]
 
@@ -213,12 +214,12 @@ def test_add_structural_surface_lines_reverse_order(l_corner_model):
 def test_remove_structural_surface_lines_either_order(l_corner_model, reverse):
     model, plate_a, plate_b = l_corner_model
     line = StructuralSurfaceLine(Line(Point(0, 0, 0), Point(1, 0, 0)))
-    model.add_structural_surface_lines(plate_a, plate_b, [line])
+    model.structural.add_structural_surface_lines(plate_a, plate_b, [line])
 
     if reverse:
-        model.remove_structural_surface_lines(plate_b, plate_a)
+        model.structural.remove_structural_surface_lines(plate_b, plate_a)
     else:
-        model.remove_structural_surface_lines(plate_a, plate_b)
+        model.structural.remove_structural_surface_lines(plate_a, plate_b)
 
     assert not any(_stored_surface_lines(model))
 
@@ -227,10 +228,10 @@ def test_remove_plate_structural_surfaces(l_corner_model):
     model, plate_a, plate_b = l_corner_model
     _solve(model)
 
-    model.remove_plate_structural_surfaces(plate_a)
+    model.structural.remove_plate_structural_surfaces(plate_a)
 
-    assert model.get_plate_structural_surfaces(plate_a) == []
-    assert len(model.get_plate_structural_surfaces(plate_b)) == 1
+    assert model.structural.get_plate_structural_surfaces(plate_a) == []
+    assert len(model.structural.get_plate_structural_surfaces(plate_b)) == 1
 
 
 def test_solving_again_replaces_surfaces_and_lines(l_corner_model):
@@ -238,8 +239,8 @@ def test_solving_again_replaces_surfaces_and_lines(l_corner_model):
     _solve(model)
     surfaces, lines = _solve(model)
 
-    assert len(model.get_plate_structural_surfaces(plate_a)) == 1
-    assert len(model.get_plate_structural_surfaces(plate_b)) == 1
+    assert len(model.structural.get_plate_structural_surfaces(plate_a)) == 1
+    assert len(model.structural.get_plate_structural_surfaces(plate_b)) == 1
     assert _stored_surface_lines(model) == [lines]
     # the lines point at the surfaces of this run, not at the replaced ones
     assert {line.parent_surface.guid for line in lines} == {surface.guid for surface in surfaces}
@@ -253,7 +254,7 @@ def test_add_structural_surface_lines_raises_without_interaction():
     model.add_element(plate_b)
 
     with pytest.raises(ValueError):
-        model.add_structural_surface_lines(plate_a, plate_b, [])
+        model.structural.add_structural_surface_lines(plate_a, plate_b, [])
 
 
 def test_model_json_roundtrip_with_structural_surfaces(l_corner_model):
@@ -265,12 +266,12 @@ def test_model_json_roundtrip_with_structural_surfaces(l_corner_model):
     plates = {str(plate.guid): plate for plate in restored.plates}
     surfaces = {}
     for plate in plates.values():
-        plate_surfaces = restored.get_plate_structural_surfaces(plate)
+        plate_surfaces = restored.structural.get_plate_structural_surfaces(plate)
         assert len(plate_surfaces) == 1
         assert plate_surfaces[0].parent_plate is plate
         surfaces[str(plate_surfaces[0].guid)] = plate_surfaces[0]
 
-    lines = [line for _, _, pair_lines in restored.surface_line_items() for line in pair_lines]
+    lines = [line for _, _, pair_lines in restored.structural.surface_line_items() for line in pair_lines]
     assert len(lines) == 2
     for line in lines:
         assert line.line_type == "connection"

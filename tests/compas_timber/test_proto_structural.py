@@ -106,13 +106,13 @@ def test_model_with_structural_surfaces_roundtrip():
     model.add_element(plate_b)
     model.connect_adjacent_plates()
     solver = PlateStructuralElementSolver()
-    _, joints = solver.add_structural_surfaces(model)
-    solver.add_joint_structural_lines(model, joints)
+    _, joints = solver.add_structural_surfaces(model.structural)
+    solver.add_joint_structural_lines(model.structural, joints)
 
     other = pb_load_bts(pb_dump_bts(model))
 
     for plate in other.plates:
-        surfaces = other.get_plate_structural_surfaces(plate)
+        surfaces = other.structural.get_plate_structural_surfaces(plate)
         assert len(surfaces) == 1
         assert surfaces[0].parent_plate is plate
     lines = [line for edge in other._graph.edges() for line in other._graph.edge_attribute(edge, "structural_surface_lines") or []]

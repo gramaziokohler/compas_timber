@@ -106,15 +106,15 @@ def test_interaction_structural_segments_direction_independence():
     model.add_interaction(beam1, beam2)
 
     segment = StructuralSegment(Line(Point(0, 0, 0), Point(1, 0, 0)), Frame.worldXY())
-    model.add_structural_connector_segments(beam1, beam2, [segment])
+    model.structural.add_structural_connector_segments(beam1, beam2, [segment])
 
     # Check forward direction
-    segments_forward = model.get_structural_connector_segments(beam1, beam2)
+    segments_forward = model.structural.get_structural_connector_segments(beam1, beam2)
     assert len(segments_forward) == 1
     assert segments_forward[0] == segment
 
     # Check reverse direction
-    segments_reverse = model.get_structural_connector_segments(beam2, beam1)
+    segments_reverse = model.structural.get_structural_connector_segments(beam2, beam1)
     assert len(segments_reverse) == 1
     assert segments_reverse[0] == segment
 
@@ -130,6 +130,6 @@ def test_interaction_structural_segments_returns_empty_if_no_interaction():
     segment = StructuralSegment(Line(Point(0, 0, 0), Point(1, 0, 0)), Frame.worldXY())
 
     with pytest.raises(ValueError):
-        model.add_structural_connector_segments(beam1, beam2, [segment])
+        model.structural.add_structural_connector_segments(beam1, beam2, [segment])
 
-    assert model.get_structural_connector_segments(beam1, beam2) == []
+    assert model.structural.get_structural_connector_segments(beam1, beam2) == []

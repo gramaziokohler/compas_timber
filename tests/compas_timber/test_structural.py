@@ -148,10 +148,10 @@ def test_get_beam_structural_segments(mocker: pytest_mock.MockerFixture):
     mocker.patch.object(model, "get_candidates_for_element", return_value=[])
 
     solver = BeamStructuralElementSolver()
-    solver.add_structural_segments(model)
+    solver.add_structural_segments(model.structural)
 
-    segments1 = model.get_beam_structural_segments(beam1)
-    segments2 = model.get_beam_structural_segments(beam2)
+    segments1 = model.structural.get_beam_structural_segments(beam1)
+    segments2 = model.structural.get_beam_structural_segments(beam2)
 
     assert len(segments1) == 1
     assert segments1[0].line.length == pytest.approx(1000)
@@ -175,9 +175,9 @@ def test_create_structural_segments_on_model(mocker: pytest_mock.MockerFixture):
     mocker.patch.object(model, "get_candidates_for_element", return_value=[])
     mocker.patch.object(TimberModel, "joints", new_callable=mocker.PropertyMock).return_value = {joint}
 
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
 
-    segments = model.get_beam_structural_segments(beam)
+    segments = model.structural.get_beam_structural_segments(beam)
     assert len(segments) == 2
 
 
@@ -187,7 +187,7 @@ def test_create_structural_segments_raises_no_beams(mocker: pytest_mock.MockerFi
     mocker.patch.object(TimberModel, "joints", new_callable=mocker.PropertyMock).return_value = {joint}
 
     with pytest.raises(ValueError, match="No beams in the model"):
-        model.create_beam_structural_segments()
+        model.structural.create_beam_structural_segments()
 
 
 def test_remove_beam_structural_segments(mocker: pytest_mock.MockerFixture):
@@ -200,13 +200,13 @@ def test_remove_beam_structural_segments(mocker: pytest_mock.MockerFixture):
     mocker.patch.object(model, "get_candidates_for_element", return_value=[])
 
     solver = BeamStructuralElementSolver()
-    solver.add_structural_segments(model)
+    solver.add_structural_segments(model.structural)
 
-    assert len(model.get_beam_structural_segments(beam)) == 1
+    assert len(model.structural.get_beam_structural_segments(beam)) == 1
 
-    model.remove_beam_structural_segments(beam)
+    model.structural.remove_beam_structural_segments(beam)
 
-    assert len(model.get_beam_structural_segments(beam)) == 0
+    assert len(model.structural.get_beam_structural_segments(beam)) == 0
 
 
 def test_segment_frame_origin_at_segment_start(mocker: pytest_mock.MockerFixture):
@@ -497,7 +497,7 @@ def test_build_structural_graph_single_beam():
     beam = Beam(Frame.worldXY(), length=1000, width=100, height=100)
     model.add_element(beam)
 
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
     sg = StructuralGraph.from_model(model)
 
     assert isinstance(sg, StructuralGraph)
@@ -520,7 +520,7 @@ def test_build_structural_graph_shared_endpoint(mocker: pytest_mock.MockerFixtur
     mocker.patch.object(model, "get_joints_for_element", return_value=[joint])
     mocker.patch.object(model, "get_candidates_for_element", return_value=[])
 
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
     sg = StructuralGraph.from_model(model)
 
     assert sg.number_of_nodes() == 3  # start, midpoint, end → no duplicates
@@ -539,7 +539,7 @@ def test_build_structural_graph_two_beams_no_connection():
     model.add_element(beam_a)
     model.add_element(beam_b)
 
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
     sg = StructuralGraph.from_model(model)
 
     assert sg.number_of_nodes() == 4
@@ -585,8 +585,8 @@ def test_build_structural_graph_with_connector_segment():
         frame=Frame(beam_b.centerline.start, beam_b.frame.xaxis, beam_b.frame.yaxis),
         cross_section=(beam_b.width, beam_b.height),
     )
-    model.add_beam_structural_segments(beam_a, [seg_a])
-    model.add_beam_structural_segments(beam_b, [seg_b])
+    model.structural.add_beam_structural_segments(beam_a, [seg_a])
+    model.structural.add_beam_structural_segments(beam_b, [seg_b])
 
     # Add a connector segment bridging the closest points on each beam's centerline
     p1 = beam_a.centerline.start  # (0, 0, 0)
@@ -595,7 +595,7 @@ def test_build_structural_graph_with_connector_segment():
         line=Line(p1, p2),
         frame=Frame(p1, Vector.Xaxis(), Vector.Yaxis()),
     )
-    model.add_structural_connector_segments(beam_a, beam_b, [connector])
+    model.structural.add_structural_connector_segments(beam_a, beam_b, [connector])
 
     sg = StructuralGraph.from_model(model)
 
@@ -619,3 +619,20 @@ def test_build_structural_graph_with_connector_segment():
     # node_index gives a stable integer index
     indices = {sg.node_index(n) for n in sg.nodes()}
     assert indices == {0, 1, 2, 3}
+
+
+@pytest.mark.parametrize("name", ["connector_segment_items", "surface_line_items"])
+def test_timber_model_structural_forwarders_are_deprecated(name):
+    model = TimberModel()
+    with pytest.warns(DeprecationWarning, match="TimberModel.structural.{}".format(name)):
+        getattr(model, name)()
+
+
+def test_timber_model_structural_forwarder_still_forwards():
+    model = TimberModel()
+    beam = Beam(Frame.worldXY(), length=1.0, width=0.1, height=0.1)
+    model.add_element(beam)
+    with pytest.warns(DeprecationWarning):
+        model.create_beam_structural_segments()
+    with pytest.warns(DeprecationWarning):
+        assert model.get_beam_structural_segments(beam) == model.structural.get_beam_structural_segments(beam)

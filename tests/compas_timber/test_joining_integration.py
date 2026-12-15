@@ -94,12 +94,12 @@ def test_structural_segments_live_in_structural_model_and_survive_serialization(
     beam_a, beam_b = _beam((0, 0, 0), (100, 0, 0)), _beam((100, 0, 0), (100, 100, 0))
     model.add_elements([beam_a, beam_b])
     LButtJoint.create(model, beam_a, beam_b)
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
 
     assert model.structural.get_beam_structural_segments(beam_a)
     restored = json_loads(json_dumps(model))
     restored_beam = restored[str(beam_a.guid)]
-    assert len(restored.get_beam_structural_segments(restored_beam)) == len(model.get_beam_structural_segments(beam_a))
+    assert len(restored.structural.get_beam_structural_segments(restored_beam)) == len(model.structural.get_beam_structural_segments(beam_a))
 
 
 def test_removing_an_element_removes_its_structural_data():
@@ -107,9 +107,9 @@ def test_removing_an_element_removes_its_structural_data():
     beam_a, beam_b = _beam((0, 0, 0), (100, 0, 0)), _beam((100, 0, 0), (100, 100, 0))
     model.add_elements([beam_a, beam_b])
     LButtJoint.create(model, beam_a, beam_b)
-    model.create_beam_structural_segments()
+    model.structural.create_beam_structural_segments()
 
     model.remove_element(beam_a)
 
-    assert model.get_beam_structural_segments(beam_a) == []
-    assert all(beam_a not in (a, b) for a, b, _ in model.connector_segment_items())
+    assert model.structural.get_beam_structural_segments(beam_a) == []
+    assert all(beam_a not in (a, b) for a, b, _ in model.structural.connector_segment_items())

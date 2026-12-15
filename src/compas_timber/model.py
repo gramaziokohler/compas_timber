@@ -15,6 +15,10 @@ from compas_timber.elements import Plate
 from compas_timber.errors import BeamJoiningError
 
 
+def _warn_structural_forwarder(name):
+    warnings.warn("TimberModel.{0}() is deprecated; use TimberModel.structural.{0}() instead.".format(name), DeprecationWarning, stacklevel=3)
+
+
 class TimberModel(JointModel):
     """Represents a timber model containing different elements such as beams, plates and joints.
 
@@ -147,6 +151,7 @@ class TimberModel(JointModel):
 
     # =============================================================================
     # Structural data, stored in `self.structural`
+    # Deprecated forwarders: use `model.structural.<method>` instead.
     # =============================================================================
 
     def create_beam_structural_segments(self, solver=None) -> None:
@@ -161,60 +166,75 @@ class TimberModel(JointModel):
             If not provided, a default solver is created.
 
         """
+        _warn_structural_forwarder("create_beam_structural_segments")
         self._structural.create_beam_structural_segments(solver)
 
     def add_beam_structural_segments(self, beam: Beam, segments: List[StructuralSegment]) -> None:
         """Adds structural segments to the given beam."""
+        _warn_structural_forwarder("add_beam_structural_segments")
         self._structural.add_beam_structural_segments(beam, segments)
 
     def get_beam_structural_segments(self, beam: Beam) -> List[StructuralSegment]:
         """Returns the structural segments of the given beam."""
+        _warn_structural_forwarder("get_beam_structural_segments")
         return self._structural.get_beam_structural_segments(beam)
 
     def remove_beam_structural_segments(self, beam: Beam) -> None:
         """Removes the structural segments of the given beam."""
+        _warn_structural_forwarder("remove_beam_structural_segments")
         self._structural.remove_beam_structural_segments(beam)
 
     def add_structural_connector_segments(self, element_a: Element, element_b: Element, segments: List[StructuralSegment]) -> None:
         """Adds structural segments connecting two elements. The elements must interact in the model."""
+        _warn_structural_forwarder("add_structural_connector_segments")
         self._structural.add_structural_connector_segments(element_a, element_b, segments)
 
     def get_structural_connector_segments(self, element_a: Element, element_b: Element) -> List[StructuralSegment]:
         """Returns the structural segments connecting two elements."""
+        _warn_structural_forwarder("get_structural_connector_segments")
         return self._structural.get_structural_connector_segments(element_a, element_b)
 
     def remove_structural_connector_segments(self, element_a: Element, element_b: Element) -> None:
         """Removes the structural segments connecting two elements."""
+        _warn_structural_forwarder("remove_structural_connector_segments")
         self._structural.remove_structural_connector_segments(element_a, element_b)
 
     def add_plate_structural_surfaces(self, plate: Plate, surfaces: List[StructuralSurface]) -> None:
         """Adds structural surfaces to the given plate."""
+        _warn_structural_forwarder("add_plate_structural_surfaces")
         self._structural.add_plate_structural_surfaces(plate, surfaces)
 
     def get_plate_structural_surfaces(self, plate: Plate) -> List[StructuralSurface]:
         """Returns the structural surfaces of the given plate."""
+        _warn_structural_forwarder("get_plate_structural_surfaces")
         return self._structural.get_plate_structural_surfaces(plate)
 
     def remove_plate_structural_surfaces(self, plate: Plate) -> None:
         """Removes the structural surfaces of the given plate."""
+        _warn_structural_forwarder("remove_plate_structural_surfaces")
         self._structural.remove_plate_structural_surfaces(plate)
 
     def add_structural_surface_lines(self, element_a: Element, element_b: Element, lines: List[StructuralSurfaceLine]) -> None:
         """Adds structural surface lines connecting two elements. The elements must interact in the model."""
+        _warn_structural_forwarder("add_structural_surface_lines")
         self._structural.add_structural_surface_lines(element_a, element_b, lines)
 
     def get_structural_surface_lines(self, element_a: Element, element_b: Element) -> List[StructuralSurfaceLine]:
         """Returns the structural surface lines connecting two elements."""
+        _warn_structural_forwarder("get_structural_surface_lines")
         return self._structural.get_structural_surface_lines(element_a, element_b)
 
     def remove_structural_surface_lines(self, element_a: Element, element_b: Element) -> None:
         """Removes the structural surface lines connecting two elements."""
+        _warn_structural_forwarder("remove_structural_surface_lines")
         self._structural.remove_structural_surface_lines(element_a, element_b)
 
     def connector_segment_items(self):
         """Yields ``(element_a, element_b, segments)`` for every element pair with connector segments."""
+        _warn_structural_forwarder("connector_segment_items")
         return self._structural.connector_segment_items()
 
     def surface_line_items(self):
         """Yields ``(element_a, element_b, lines)`` for every element pair with surface lines."""
+        _warn_structural_forwarder("surface_line_items")
         return self._structural.surface_line_items()

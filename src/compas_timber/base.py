@@ -5,11 +5,8 @@ from compas.geometry import Line
 from compas.geometry import PlanarSurface
 from compas.geometry import Transformation
 from compas.geometry import Vector
-from compas_joining.base import ELEMENT_CACHE  # noqa: F401
 from compas_joining.base import MODEL_CACHE
-from compas_joining.base import RigidPlacement  # noqa: F401
 from compas_joining.base import clear_element_cache
-from compas_joining.base import clear_model_cache  # noqa: F401
 from compas_model.elements import Element
 
 
