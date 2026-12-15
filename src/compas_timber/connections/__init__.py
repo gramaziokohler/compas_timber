@@ -43,6 +43,7 @@ from .panel_butt_joint import PanelTButtJoint
 from .panel_miter_joint import PanelMiterJoint
 from .panel_layer_butt_joint import PanelLLayerButtJoint
 from .k_miter import KMiterJoint
+from .k_butt import KButtJoint
 from .cluster import Cluster
 from .cluster import get_clusters_from_joint_candidates
 from .ball_node import BallNodeJoint
@@ -97,6 +98,7 @@ __all__ = [
     "PanelMiterJoint",
     "PanelLLayerButtJoint",
     "KMiterJoint",
+    "KButtJoint",
     "Cluster",
     "BallNodeJoint",
     "get_clusters_from_joint_candidates",
