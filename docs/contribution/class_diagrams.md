@@ -566,7 +566,6 @@ classDiagram
       class BTLxProcessing {
          <<abstract>>
          +ref_side_index : int
-         +subprocessings
          +is_joinery : bool
          +priority : int
          +process_id : int
@@ -576,7 +575,9 @@ classDiagram
          +counter_sink : bool
          +tool_position : AlignmentType
          +params : BTLxProcessingParams
-         +add_subprocessing(subprocessing)
+         +user_attributes : list
+         +add_user_attribute(name, value)
+         +add_user_attributes(user_attributes)
          +scaled(factor)
       }
 

@@ -9,7 +9,7 @@ BTLx processings are machining operations that can be applied to timber elements
 
 ### 1. Identify the BTLx Processing and Parameters
 
-First, identify the specific BTLx processing you want to implement from the official BTLx specification: https://design2machine.com/btlx/btlx_2_3_0.pdf
+First, identify the specific BTLx processing you want to implement from the official BTLx specification: https://design2machine.com/btlx/BTLx_2_4_0.pdf
 
 Study the processing definition to understand:
 
@@ -174,6 +174,63 @@ Add unit tests in `tests/compas_timber/` to verify your processing works correct
 - Parameter validation
 - Geometry conversion methods
 - Geometry modification in the `apply()` method
+
+
+## Processing Groups
+
+A `ProcessingGroup` (BTLx 2.2.0 and later) groups standard processings under a name. In BTLx it is always a `<ProcessingGroup>` element, with its subprocessings in a `<Processings>` element; its `Name` is the only thing which tells what the group is. A reader which does not know the group still makes its subprocessings.
+
+### Grouping processings
+
+In most cases no new class is needed: make the processings and group them.
+
+```python
+from compas_timber.fabrication import JackRafterCut
+from compas_timber.fabrication import ProcessingGroup
+
+cuts = [JackRafterCut.from_plane_and_beam(plane, beam) for plane in planes]
+group = ProcessingGroup(name="Notch", subprocessings=cuts)
+group.add_user_attribute("Note", "check on site")  # optional, information only
+beam.add_feature(group)
+```
+
+The group's geometry is the result of its subprocessings, applied in their order. If one of them fails, none of the group is applied.
+
+### A named kind of group
+
+For a reusable group, subclass `ProcessingGroup`, set its `GROUP_NAME` and add an alternative constructor which makes the subprocessings from its arguments and the element, as other processings compute their parameters (e.g. `JackRafterCut.from_plane_and_beam`). The group stores only the result, its subprocessings. Its arguments have no meaning for the subprocessings in BTLx: add them as user attributes to show them, as information.
+
+```python
+from compas_timber.fabrication import ProcessingGroup
+
+
+class NewGroup(ProcessingGroup):
+    GROUP_NAME = "NewGroup"  # its Name in BTLx
+
+    @classmethod
+    def from_arg_and_beam(cls, arg_a, beam, **kwargs):
+        # raise ValueError if the subprocessings cannot be made
+        subprocessings = [...]  # standard processings, made from arg_a and the beam
+        group = cls(subprocessings=subprocessings, **kwargs)
+        group.add_user_attribute("ArgA", arg_a)  # optional, information only
+        return group
+```
+
+The subprocessings are made from the element as it is when the group is made: make it after `process_joinery()`, so that the extensions of the joints are included.
+
+See [`Taper`](../api/compas_timber.fabrication.md#compas_timber.fabrication.Taper) (`src/compas_timber/fabrication/taper.py`) for an example.
+
+!!! important
+    A group subclass keeps `PROCESSING_NAME = "ProcessingGroup"`: it is written as a `<ProcessingGroup>`. The `BTLxReader` reads each element as the class which declares its `PROCESSING_NAME`, so any group, whichever class wrote it, is read back as a `ProcessingGroup` with its name, its subprocessings and its user attributes.
+
+### User attributes
+
+Every processing can carry user attributes (`add_user_attribute(name, value)`, or several with `add_user_attributes([(name, value), ...])`), written to BTLx as its `UserAttributes`. They are information only: never parameters of the processing, and written as they are (a length is not scaled to the units of the file). They are serialized with the processing.
+
+See also:
+
+- [`ProcessingGroup`](../api/compas_timber.fabrication.md#compas_timber.fabrication.ProcessingGroup)
+- [`Taper`](../api/compas_timber.fabrication.md#compas_timber.fabrication.Taper)
 
 
 ## Key Considerations

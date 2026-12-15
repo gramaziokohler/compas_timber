@@ -20,7 +20,9 @@ from compas_timber.fabrication import FreeContour
 from compas_timber.fabrication import JackRafterCut
 from compas_timber.fabrication import Lap
 from compas_timber.fabrication import Mortise
+from compas_timber.fabrication import ProcessingGroup
 from compas_timber.fabrication import Slot
+from compas_timber.fabrication import Taper
 from compas_timber.fabrication import Text
 
 
@@ -105,6 +107,68 @@ def test_free_contour_with_contour_roundtrip():
     other = assert_lossless(FreeContour(Contour(polyline, depth=10.0)))
     assert isinstance(other.contour_param_object, Contour)
     assert other.contour_param_object.depth == 10.0
+
+
+def test_user_attributes_roundtrip_with_their_types():
+    cut = JackRafterCut(start_x=100.0)
+    cut.add_user_attributes([("Note", "check"), ("Count", 3), ("Ratio", 0.5)])
+
+    other = assert_lossless(cut)
+
+    assert other.user_attributes == [("Note", "check"), ("Count", 3), ("Ratio", 0.5)]
+
+
+def test_free_contour_user_attributes_roundtrip():
+    polyline = Polyline([Point(0, 0, 0), Point(100, 0, 0), Point(100, 100, 0), Point(0, 0, 0)])
+    free_contour = FreeContour(Contour(polyline, depth=10.0))
+    free_contour.add_user_attribute("Note", "check")
+
+    assert assert_lossless(free_contour).user_attributes == [("Note", "check")]
+
+
+def test_processing_group_roundtrip_with_nested_groups():
+    inner = ProcessingGroup("Inner", [Drilling(start_x=50.0, diameter=8.0)])
+    group = ProcessingGroup("Outer", [JackRafterCut(start_x=100.0), inner])
+    group.add_user_attribute("Note", "check")
+
+    other = assert_lossless(group)
+
+    assert other.name == "Outer"
+    assert [type(p) for p in other.subprocessings] == [JackRafterCut, ProcessingGroup]
+    assert other.subprocessings[1].name == "Inner"
+    assert other.user_attributes == [("Note", "check")]
+
+
+def test_processing_group_keeps_is_joinery():
+    group = ProcessingGroup("Cuts", [JackRafterCut(start_x=100.0)], is_joinery=False)
+
+    assert assert_lossless(group).is_joinery is False
+
+
+def test_processing_group_subclass_is_read_back_as_a_processing_group():
+    class Notch(ProcessingGroup):
+        GROUP_NAME = "Notch"
+
+    other = pb_load_bts(pb_dump_bts(Notch(subprocessings=[JackRafterCut(start_x=100.0)])))
+
+    assert type(other) is ProcessingGroup
+    assert other.name == "Notch"
+
+
+def test_taper_roundtrip(beam):
+    other = assert_lossless(Taper.from_beam(beam, length=500.0, depth=20.0))
+
+    assert len(other.subprocessings) == 8
+    assert other.is_joinery is False
+
+
+def test_beam_with_a_taper_roundtrip(beam):
+    beam.add_feature(Taper.from_beam(beam, length=500.0, depth=20.0))
+
+    other = pb_load_bts(pb_dump_bts(beam))
+
+    (taper,) = other.features
+    assert type(taper) is Taper and len(taper.subprocessings) == 8
 
 
 def test_contour_roundtrip():

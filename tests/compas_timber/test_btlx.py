@@ -2,7 +2,9 @@ import os
 import pytest
 from unittest.mock import patch
 
+from compas.data import json_dumps
 from compas.data import json_load
+from compas.data import json_loads
 from compas.tolerance import Tolerance
 from compas.geometry import Frame
 from compas.geometry import Point
@@ -554,6 +556,19 @@ def test_btlx_reader_with_processings():
     assert TOL.is_close(feature_read.inclination, original_feature.inclination)
 
 
+def test_btlx_reader_processings_are_not_joinery():
+    """No joint makes a processing read from BTLx again, so it is kept when the beam is saved."""
+    model = TimberModel()
+    beam = Beam(Frame.worldXY(), length=1000, width=100, height=120)
+    beam.features.append(JackRafterCut(orientation=OrientationType.END, start_x=50.0))
+    model.add_element(beam)
+
+    beam_read = BTLxReader().xml_to_model(BTLxWriter().model_to_xml(model)).beams[0]
+
+    assert beam_read.features[0].is_joinery is False
+    assert len(json_loads(json_dumps(beam_read)).features) == 1
+
+
 @pytest.mark.parametrize(
     "dimensions, expected_type",
     [
@@ -897,3 +912,31 @@ def test_btlx_reader_processing_instantiation_error():
     assert len(reader.errors) > 0
     # Error should reference the JackRafterCut processing type
     assert any("JackRafterCut" in (e.processing_type or "") for e in reader.errors)
+
+
+def test_writer_writes_btlx_2_4_0():
+    assert BTLxWriter.FILE_ATTRIBUTES["Version"] == "2.4.0"
+    assert BTLxWriter.FILE_ATTRIBUTES["xsi:schemaLocation"].endswith("BTLx_2_4_0.xsd")
+
+
+def test_processing_name_is_written_as_its_name_header():
+    writer = BTLxWriter()
+    writer._tolerance = Tolerance(unit="MM")
+
+    element = writer._create_processing(JackRafterCut(OrientationType.START, start_x=100.0, name="Trim"))
+
+    assert element.tag == "JackRafterCut"
+    assert element.attrib["Name"] == "Trim"
+
+
+def test_processing_name_survives_serialization():
+    restored = json_loads(json_dumps(JackRafterCut(OrientationType.START, start_x=100.0, name="Trim")))
+
+    assert restored.name == "Trim"
+
+
+def test_reader_reads_each_element_as_the_class_which_declares_its_processing_name():
+    class MarkedCut(JackRafterCut):
+        pass  # inherits PROCESSING_NAME "JackRafterCut"
+
+    assert BTLxReader()._processing_types["JackRafterCut"] is JackRafterCut

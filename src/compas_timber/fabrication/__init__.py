@@ -1,5 +1,6 @@
 from .btlx import BTLxWriter
 from .btlx import BTLxProcessing
+from .btlx import ProcessingGroup
 from .btlx import BTLxPart
 from .btlx import BTLxRawpart
 from .btlx import OrientationType
@@ -23,6 +24,8 @@ from .pocket import Pocket
 from .pocket import PocketProxy
 from .free_contour import FreeContour
 from .text import Text
+from .taper import Taper
+from .taper import TaperPositionType
 from .btlx import TenonShapeType
 from .btlx import EdgePositionType
 from .btlx import LimitationTopType
@@ -62,6 +65,9 @@ __all__ = [
     "PocketProxy",
     "FreeContour",
     "Text",
+    "ProcessingGroup",
+    "Taper",
+    "TaperPositionType",
     "TenonShapeType",
     "EdgePositionType",
     "LimitationTopType",

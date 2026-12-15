@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `TButtJoint` no longer takes a `fastener` argument. Create the joint, then bind a `FastenerSystem` to `joint.fastener_anchors` and add the result with `TimberModel.add_fastener()`.
 * `BallNodeJoint` is now constructed from `*elements` and an optional `BallNodeFastenerParameters`; `BallNodeJoint.create()` builds and adds its ball-node fastener.
 * JSON and protobuf data containing fasteners saved with 3.0.0 is not compatible and must be recreated.
+* `BTLxWriter` writes BTLx 2.4.0 (was 2.0.0), the first version after 2.2.0 in which a `ProcessingGroup` is valid. A receiver which only accepts BTLx 2.0 or 2.1 may refuse the files.
+* `BTLxReader` reads each processing element as the class which declares its `PROCESSING_NAME`: a subclass which only inherits it (e.g. a `ProcessingGroup` subclass) is read back as its parent, no longer as itself.
+* Removed `get_leaf_subclasses` from `compas_timber.utils`.
+* Removed `subprocessings` and `add_subprocessing()` from `BTLxProcessing`: only a `ProcessingGroup` holds subprocessings. Any other processing nested them without the `<Processings>` wrapper the schema requires, so the BTLx was invalid.
 
 ### Added
 * Added `compas_timber.fasteners` with `FastenerSystem` (a staged, model-independent fastener definition), `Fastener` (the resolved model element) and `FastenerPart` (its parts, applying their own fabrication features).
@@ -26,8 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added plate structural surfaces to `StructuralGraph.from_model()`, with `StructuralGraph.surfaces`, `StructuralGraph.surface_boundary_edges`, `StructuralGraph.surface_connection_edges` and `StructuralGraph.surface_lines()`.
 * Added `effective_centerline()` to `compas_timber.structural`, which returns a beam's centerline extended by its blank extensions, up to `max_structural_extension` (300 mm by default), for structural use only.
 * Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
+* Added `ProcessingGroup`, the BTLx processing which groups other processings under a name. The `BTLxWriter` wraps its subprocessings in a `<Processings>` element, as the schema requires.
+* Added `Taper` and `TaperPositionType`: a `ProcessingGroup` named "Taper" which narrows the section of a beam towards the start, the end or both ends of its blank with four `JackRafterCut`s per end. `Taper.from_beam()` computes the cuts from the length, depth and position and the blank, and adds those as user attributes. A taper is never joinery, so it is kept by `process_joinery()` and serialized with the beam.
+* Added reading `ProcessingGroup`s to the `BTLxReader`: a group is read as a `ProcessingGroup` with its name, its subprocessings and its user attributes, whichever class wrote it.
+* Added user attributes to `BTLxProcessing`: `add_user_attribute()`, `add_user_attributes()` and `user_attributes`, written to BTLx as its `UserAttributes` and read back by the `BTLxReader`. They are information only, never parameters of the processing.
+* Added protobuf messages for `ProcessingGroup` (recursive), `Taper` and user attributes (`UserAttributeData`, with their type), and a `user_attributes` field to every processing message.
 
 ### Changed
+* Fixed `BTLxWriter` ignoring a processing's `name`: if one is given, it is now written as the `Name` attribute, so processings can be told apart in a BTLx file.
+* Fixed the JSON deserialization of a `BTLxProcessing` with a `name`, which failed because `name` could not be set.
 * Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
 * Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
 * Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
@@ -37,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * `SimpleBeamSegmentGenerator` now splits beams at the closest points between the centerlines of each joint interaction and at the points in the beam's `support_points` attribute, along the beam's `effective_centerline()`. Interactions with elements that have no centerline, such as fasteners, are skipped.
 * `SimpleJointConnectorGenerator` now connects the beams' `effective_centerline()`s, and takes `max_candidate_connector_distance` (10 mm by default) and `use_candidate_connectors` to limit or skip connectors derived from joint candidates.
 * Fixed `BTLxProcessing.__data__` and the protobuf processing messages not saving `is_joinery`: a user's own feature was read back as joinery and lost on the next save.
+* Fixed `BTLxReader` creating the processings it reads as joinery: no joint makes them again, so they were lost on the next save.
 
 ### Removed
 
