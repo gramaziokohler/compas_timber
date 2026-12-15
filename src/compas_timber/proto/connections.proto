@@ -103,6 +103,17 @@ message ISimpleScarfData {
   optional int32 ref_side_index = 20;
 }
 
+message KMiterJointData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional int32 topology = 10;
+  optional compas_pb.data.PointData location = 11;
+  repeated GuidRef element_guids = 12;
+  optional double mill_depth = 13;
+  optional bool force_pocket = 14;
+  optional bool conical_tool = 15;
+}
+
 message LButtJointData {
   GuidRef guid = 1;
   optional string name = 2;
@@ -418,5 +429,6 @@ message JointData {
     XLapJointData x_lap_joint = 26;
     XNotchJointData x_notch_joint = 27;
     YButtJointData y_butt_joint = 28;
+    KMiterJointData k_miter_joint = 29;
   }
 }
