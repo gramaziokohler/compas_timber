@@ -526,13 +526,16 @@ for _n in _PROCESSINGS:
 
 
 # FreeContour holds either a Contour or a DualContour under one __data__ key.
+_FREECONTOUR_SCALARS = ("ref_side_index", "priority", "process_id", "is_joinery", "tool_id", "counter_sink", "tool_position", "depth_bounded")
+
+
 def _freecontour_to_pb(obj):
     msg = fabrication_pb2.FreeContourData()
     msg.guid.CopyFrom(_guid_to_pb(obj.guid))
     if getattr(obj, "_name", None) is not None:
         msg.name = obj._name
     data = obj.__data__
-    for key in ("ref_side_index", "priority", "process_id", "tool_id", "counter_sink", "tool_position", "depth_bounded"):
+    for key in _FREECONTOUR_SCALARS:
         if data.get(key) is not None:
             setattr(msg, key, data[key])
     param = data.get("contour_param_object")
@@ -544,7 +547,7 @@ def _freecontour_to_pb(obj):
 
 
 def _freecontour_from_pb(msg):
-    data = {k: (getattr(msg, k) if msg.HasField(k) else None) for k in ("ref_side_index", "priority", "process_id", "tool_id", "counter_sink", "tool_position", "depth_bounded")}
+    data = {k: (getattr(msg, k) if msg.HasField(k) else None) for k in _FREECONTOUR_SCALARS}
     which = msg.WhichOneof("contour_param_object")
     data["contour_param_object"] = _nested_from_pb(getattr(msg, which)) if which else None
     obj = _fab.FreeContour.__from_data__(data)

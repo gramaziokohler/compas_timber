@@ -925,7 +925,7 @@ class BTLxProcessing(Data, ABC):
 
     @property
     def __data__(self):
-        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id}
+        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id, "is_joinery": self.is_joinery}
         if self._name is not None:
             data["name"] = self._name
         return data

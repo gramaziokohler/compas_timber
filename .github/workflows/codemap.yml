@@ -1,0 +1,41 @@
+name: codemap
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  codemap:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to gh-pages
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # history: churn, co-change, hotspots, owners
+      - uses: gramaziokohler/codemap@main
+        with:
+          config: .github/codemap.toml
+          out: codemap
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codemap
+          path: codemap/
+      # Published to https://gramaziokohler.github.io/compas_timber/codemap/
+      # into a subfolder of gh-pages; keep_files leaves the mike-deployed docs untouched.
+      - uses: peaceiris/actions-gh-pages@v4
+        if: github.event_name != 'pull_request'
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: gh-pages
+          publish_dir: codemap
+          destination_dir: codemap
+          keep_files: true

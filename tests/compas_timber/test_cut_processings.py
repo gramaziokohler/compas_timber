@@ -277,7 +277,7 @@ def test_scale_only_changes_lengths():
 
 
 def test_json_round_trip():
-    header = {"priority": 0, "process_id": 0}
+    header = {"priority": 0, "process_id": 0, "is_joinery": True}
     assert_serializes(
         RidgeValleyCut(start_x=5.0, length=20.0, ref_side_index=2),
         dict(

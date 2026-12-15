@@ -197,6 +197,15 @@ def test_serialization_beam_with_nonjoinery_processings(beam):
 
     assert isinstance(deserialized, Beam)
     assert len(deserialized.features) == 1
+    assert deserialized.features[0].is_joinery is False
+
+
+def test_serialization_beam_keeps_nonjoinery_processings_over_two_round_trips(beam):
+    beam.add_feature(JackRafterCut(is_joinery=False))
+
+    deserialized = json_loads(json_dumps(json_loads(json_dumps(beam))))
+
+    assert len(deserialized.features) == 1
 
 
 def test_serialization_of_nested_beam_preserves_modeltransformation():
