@@ -16,19 +16,6 @@ import "compas_timber/proto/fabrication.proto";
 // `attributes` carries the open-ended kwargs dict that TimberElement and Plate
 // merge into their __data__ via `data.update(self.attributes)`.
 
-message PlateGeometryData {
-  GuidRef guid = 1;
-  optional string name = 2;
-  compas_pb.data.PolylineData local_outline_a = 10;
-  compas_pb.data.PolylineData local_outline_b = 11;
-  // the placement now lives on the owning element (PlateData.frame)
-  reserved 12;
-  reserved "frame";
-  optional double length = 13;
-  optional double width = 14;
-  optional double thickness = 15;
-}
-
 message BeamData {
   GuidRef guid = 1;
   optional string name = 2;
@@ -44,10 +31,14 @@ message BeamData {
 message PlateData {
   GuidRef guid = 1;
   optional string name = 2;
-  PlateGeometryData plate_geometry = 10;
+  // the outlines used to live in a nested PlateGeometryData; they are now on Plate
+  reserved 10;
+  reserved "plate_geometry";
   repeated BTLxProcessingData features = 11;
   map<string, compas_pb.data.AnyData> attributes = 12;
   compas_pb.data.FrameData frame = 13;
+  compas_pb.data.PolylineData local_outline_a = 14;
+  compas_pb.data.PolylineData local_outline_b = 15;
 }
 
 // Fasteners (compas_timber.fasteners): the anchor-based fastener system.

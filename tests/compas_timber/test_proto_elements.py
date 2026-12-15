@@ -81,14 +81,10 @@ def test_beam_double_precision_is_exact():
     assert other.height == beam.height
 
 
-def test_plate_geometry_roundtrip(outline):
-    assert_lossless(Plate.from_outline_thickness(outline, 20.0).plate_geometry)
-
-
 def test_plate_roundtrip(outline):
     plate = Plate.from_outline_thickness(outline, 20.0)
     other = assert_lossless(plate)
-    assert other.plate_geometry.thickness == plate.plate_geometry.thickness
+    assert other.thickness == plate.thickness
 
 
 @pytest.mark.parametrize(
@@ -99,7 +95,7 @@ def test_plate_roundtrip(outline):
     ids=["plate"],
 )
 def test_moved_plate_like_roundtrip(outline, make):
-    # the placement is stored on the element, not in its plate_geometry
+    # the placement is stored on the element, separately from its local outlines
     element = make(outline)
     element.transform(Translation.from_vector([100, 200, 300]) * Rotation.from_axis_and_angle([0, 0, 1], 0.5))
     other = assert_lossless(element)

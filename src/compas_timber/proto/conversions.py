@@ -553,7 +553,6 @@ register_wrapper(fabrication_pb2.BTLxProcessingData)
 
 from compas_timber import elements as _el  # noqa: E402
 
-register(_el.PlateGeometry, elements_pb2.PlateGeometryData)
 register(_el.Beam, elements_pb2.BeamData)
 register(_el.Plate, elements_pb2.PlateData)
 
