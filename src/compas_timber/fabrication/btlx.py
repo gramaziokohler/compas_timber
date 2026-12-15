@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import math
 import os
 import typing
@@ -275,6 +276,7 @@ class BTLxWriter(object):
         # create processings element for the part if there are any
         if element.features:
             processings_element = ET.Element("Processings")
+            self._assign_process_ids(part, element.features)
             for feature in element.features:
                 try:
                     processing_element = self._create_processing(feature)
@@ -286,6 +288,45 @@ class BTLxWriter(object):
         if element._geometry:
             part_element.append(part.et_shape)
         return part_element
+
+    def _assign_process_ids(self, part, features):
+        """Gives each processing of a part without a ``process_id`` the next number from 1 up that no processing of
+        the part uses, as BTLx requires the ``ProcessID`` to be unique within a part. A ``process_id`` already used by
+        an earlier processing of the part is reassigned the same way, and reported as an error.
+
+        Parameters
+        ----------
+        part : :class:`BTLxPart`
+            The part.
+        features : list(:class:`BTLxProcessing`)
+            The processings of the part.
+
+        """
+        processings = list(self._flattened(features))
+        used = {p.process_id for p in processings if p.process_id is not None}
+        free = (i for i in itertools.count(1) if i not in used)
+        seen = set()
+        for processing in processings:
+            process_id = processing.process_id
+            if process_id is None or process_id in seen:
+                processing.process_id = next(free)
+                if process_id is not None:
+                    message = "ProcessID {} is not unique in the part, reassigned to {}.".format(process_id, processing.process_id)
+                    self._errors.append(BTLxProcessingError(message, part, processing))
+            seen.add(processing.process_id)
+
+    @classmethod
+    def _flattened(cls, features):
+        # the processings, those of a group following it; a proxy as its processing, as it is written
+        for processing in features:
+            if hasattr(processing, "unproxified"):
+                try:
+                    processing = processing.unproxified()
+                except ValueError:
+                    continue  # reported by _create_part
+            yield processing
+            if isinstance(processing, ProcessingGroup):
+                yield from cls._flattened(processing.subprocessings)
 
     def _create_processing(self, processing):
         """Creates a processing element. This method creates the subprocess elements and appends them to the processing element.
@@ -855,8 +896,10 @@ class BTLxProcessing(Data, ABC):
         (e.g. :class:`~compas_timber.fabrication.Chamfer`), which are written without a ``ReferencePlaneID``.
     priority : int
         The priority of the process.
-    process_id : int
-        The process ID.
+    process_id : int or None
+        The process ID, unique within the part as BTLx requires. Default is None: the
+        :class:`~compas_timber.fabrication.BTLxWriter` then gives the processing the smallest number from 1 up that no
+        other processing of the part uses. A given ID is written as it is.
     tool_id : int, optional
         The tool ID for the processing. Only used by specific processing types.
     counter_sink : bool, optional
@@ -905,7 +948,7 @@ class BTLxProcessing(Data, ABC):
         self,
         ref_side_index=None,
         priority=0,
-        process_id=0,
+        process_id=None,
         tool_id=None,
         counter_sink=None,
         tool_position=None,
@@ -918,10 +961,7 @@ class BTLxProcessing(Data, ABC):
         self._user_attributes = []
         for attribute_name, value in user_attributes or []:
             self.add_user_attribute(attribute_name, value)
-        self._ref_side_index = None
         self._priority = priority
-        self._process_id = process_id
-        self.ref_side_index = ref_side_index
         self._is_joinery = is_joinery
         self._name = name
         self._process = process
@@ -929,6 +969,9 @@ class BTLxProcessing(Data, ABC):
         self._tool_id = tool_id
         self._counter_sink = counter_sink
         self._tool_position = tool_position
+        # validated by their setters
+        self.process_id = process_id
+        self.ref_side_index = ref_side_index
 
     def __init_subclass__(cls, **kwargs):
         super(BTLxProcessing, cls).__init_subclass__(**kwargs)
@@ -968,6 +1011,15 @@ class BTLxProcessing(Data, ABC):
     @property
     def process_id(self):
         return self._process_id
+
+    @process_id.setter
+    def process_id(self, process_id):
+        if process_id is not None:
+            if not isinstance(process_id, int):
+                raise ValueError("ProcessID must be an integer value. Got: {}".format(process_id))
+            if process_id < 0:
+                raise ValueError("ProcessID must be 0 or greater. Got: {}".format(process_id))
+        self._process_id = process_id
 
     @property
     def name(self):
@@ -1263,7 +1315,8 @@ class BTLxProcessingParams(object):
         result["Name"] = self._instance.name or self._instance.PROCESSING_NAME
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
-        result["ProcessID"] = str(self._instance.process_id)
+        if self._instance.process_id is not None:  # else the BTLxWriter gives it one, unique in the part
+            result["ProcessID"] = str(self._instance.process_id)
         if self._instance.ref_side_index is not None:
             result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
 

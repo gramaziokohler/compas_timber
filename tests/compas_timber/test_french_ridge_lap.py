@@ -96,7 +96,7 @@ def test_french_ridge_lap_params_obj():
     assert params["Name"] == "FrenchRidgeLap"
     assert params["Process"] == "yes"
     assert params["Priority"] == "0"
-    assert params["ProcessID"] == "0"
+    assert "ProcessID" not in params  # the BTLxWriter gives it one, unique in the part
     assert params["ReferencePlaneID"] == "4"
 
     assert params["Orientation"] == "start"

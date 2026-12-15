@@ -350,4 +350,4 @@ def test_ref_side_index_raises_without_reference_side(ref_side_index):
 def test_header_has_no_reference_plane_id_without_reference_side():
     header = _MockProcessingWithoutReferenceSide().params.header_attributes
     assert "ReferencePlaneID" not in header
-    assert list(header) == ["Name", "Process", "Priority", "ProcessID"]
+    assert list(header) == ["Name", "Process", "Priority"]
