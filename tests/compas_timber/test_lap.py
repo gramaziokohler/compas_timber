@@ -258,7 +258,7 @@ def test_lap_params_obj():
     assert params["Name"] == "Lap"
     assert params["Process"] == "yes"
     assert params["Priority"] == "0"
-    assert params["ProcessID"] == "0"
+    assert "ProcessID" not in params  # the BTLxWriter gives it one, unique in the part
     assert params["ReferencePlaneID"] == "1"
 
     assert params["Orientation"] == "end"
