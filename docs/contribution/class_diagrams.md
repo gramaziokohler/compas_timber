@@ -456,6 +456,8 @@ classDiagram
          +flip_axis : bool
          +section : list
          +taper_angle : float
+         +extended : bool
+         +segments : list
          +features : list
          +male_beam : Beam
          +female_beam : Beam

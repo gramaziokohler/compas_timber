@@ -53,6 +53,23 @@ class XRotationalLapJoint(Joint):
     in, the tongue then has play all the way and seats only at the end of the turn, while the hook still keeps it from
     being lifted straight out.
 
+    With `extended`, the section is split across the width into three segments: the middle one keeps the floor, as
+    above, while in the outer ones, at the female beam's sides, the walls run along their arcs from the lap face down
+    through the female beam's bottom. The female beam is cut through there, but for the middle segment, which holds it
+    together, and the male beam keeps a band reaching through its full height, losing what lies below the floor in the
+    middle segment only. A section of three or more stretches (see below) is split at its own corners, its first and
+    last stretch being the outer segments; any other, or any section given `segments`, by their proportions.
+
+    The section keeps its shape, fitted into the crossing of the beams so that nothing of either beam is cut outside it:
+    carried on down from the floor's near end, the wall around the hook would bulge past the male beam's side, so the
+    whole section, all three segments alike, is scaled along the floor from its far end, whose outer wall meets the lap
+    face at the male beam's far edge, until the walls around the hook of the outer segments run just inside the
+    crossing's bottom corner by the axis. The walls of the middle segment carry on those of the outer ones, without
+    steps but the section's own, and what lies beyond the floor's near end is milled through the male beam (Face 2
+    clearance). The male beam must reach the female beam's bottom, and the walls, tapered or not, must reach a little
+    below it before they turn back up under the centres of their arcs, which the default `rotation_radius` of an
+    extended lap sees to.
+
     The faces of the joint are numbered: 1 is the floor, 2 the wall around the hook, close to the axis, and 3 the outer
     wall, far from it. The corners of the section divide it into stretches across the width, lettered A, B, ... in the
     direction of the male beam's Y. A wall is made in one piece per stretch, named after it (Face 2A, 2B, ...); with a
@@ -61,13 +78,18 @@ class XRotationalLapJoint(Joint):
     The female beam: per stretch a :class:`~compas_timber.fabrication.FreeContour` milled from its side face closer to
     the stretch, which removes the swept stretch of the section (Faces 1A, 2A, 3A): with exact arcs where the stretch
     does not change along the width, and as a dual contour where it does, whose straight pieces run along the
-    hyperboloids, those of the outer wall tangent to them, so that the pocket is nowhere smaller than the sweep.
+    hyperboloids, those of the outer wall tangent to them, so that the pocket is nowhere smaller than the sweep. In the
+    outer segments of an extended lap, the contour runs from below the female beam's bottom up, and has no floor
+    (Faces 2A, 3A).
 
     The male beam: the floor (Face 1) as a :class:`~compas_timber.fabrication.Pocket` from its bottom, the face resting
-    in the female beam; the walls as :class:`~compas_timber.fabrication.FreeSurface` processings, those around the hook
-    (Face 2A, ...) from its top, the outer ones (Face 3A, ...) from its bottom, exact where a stretch does not change
-    along the width and fitted through exact arcs where it does; and, where the section does not reach the ends of the
-    floor, what lies beyond them through the male beam as FreeContours (Face 2 clearance, Face 3 clearance).
+    in the female beam, across the middle segment only when extended; the walls as
+    :class:`~compas_timber.fabrication.FreeSurface` processings, those around the hook (Face 2A, ...) from its top, the
+    outer ones (Face 3A, ...) from its bottom, exact where a stretch does not change along the width and fitted through
+    exact arcs where it does, and in the outer segments of an extended lap carried on down through the male beam, the
+    walls of stretches split by the segments being one, named after the first and last (Face 2A-C); and,
+    where the section does not reach the ends of the floor, what lies beyond them through the male beam as FreeContours
+    (Face 2 clearance, Face 3 clearance).
 
     The male beam must lie within the height of the female beam: flush with its lap face or below it, and not below its
     bottom, so that the hook can be milled from the male beam's top and nothing of it is caught under the female beam.
@@ -84,7 +106,8 @@ class XRotationalLapJoint(Joint):
         The beam with the pocket and the hook.
     rotation_radius : float, optional
         The distance of the rotation axis from the male beam's centerline, along the female beam. Must be more than half
-        the male beam's width. Default is the male beam's width.
+        the male beam's width. Default is the male beam's width, or with `extended` more if the walls of the outer
+        segments need it to reach through the female beam.
     angle : float, optional
         The tilt of the floor across the male beam, in degrees: positive sinks the floor away from the axis. Default is
         15.0.
@@ -102,6 +125,13 @@ class XRotationalLapJoint(Joint):
         How far each wall turns off its arc about the rotation axis where the tongue seats, at the floor, in degrees, see
         above: the rotational counterpart of the `cone_angle` of a :class:`TDovetailJoint`. Default is 0.0: the walls are
         arcs about the axis, along which the tongue slides all the way in.
+    extended : bool, optional
+        If True, the walls of the outer segments of the section carry on down through the female beam, see above.
+        Default is False.
+    segments : list of float, optional
+        With `extended`, the proportions of the segments across the width, along the section's Y: the outer one at Y 0,
+        the middle one and the outer one at Y 1, e.g. [1, 2, 1]. Default is None: the section's own stretches, if it has
+        three or more, or else [1, 1, 1].
 
     Attributes
     ----------
@@ -144,6 +174,8 @@ class XRotationalLapJoint(Joint):
         data["flip_axis"] = self.flip_axis
         data["section"] = self.section
         data["taper_angle"] = self.taper_angle
+        data["extended"] = self.extended
+        data["segments"] = self.segments
         return data
 
     # fmt: off
@@ -158,6 +190,8 @@ class XRotationalLapJoint(Joint):
         flip_axis=False,
         section=None,
         taper_angle=0.0,
+        extended=False,
+        segments=None,
         **kwargs
     ):
         super(XRotationalLapJoint, self).__init__(elements=(male_beam, female_beam), **kwargs)
@@ -168,6 +202,8 @@ class XRotationalLapJoint(Joint):
         self.flip_axis = flip_axis
         self.section = section
         self.taper_angle = taper_angle
+        self.extended = extended
+        self.segments = segments
 
         if self.male_beam and self.female_beam:
             self._set_unset_attributes()
@@ -197,13 +233,35 @@ class XRotationalLapJoint(Joint):
         _stretches(coordinates)  # raises ValueError for a section the joint cannot be made with
         self._section = coordinates
 
+    @property
+    def segments(self):
+        return self._segments
+
+    @segments.setter
+    def segments(self, value):
+        if value is None:
+            self._segments = None
+            return
+        shares = [float(share) for share in value]
+        if len(shares) != 3 or min(shares) <= 0.0:
+            raise ValueError(
+                "segments must be three proportions, each more than 0, of the outer segment at Y 0, the middle one and the outer one at Y 1. Got {}.".format(list(value))
+            )
+        self._segments = shares
+
     def _set_unset_attributes(self):
         """Sets the parameters which were not given to defaults derived from the beams."""
         assert self.male_beam and self.female_beam
         if self.rotation_radius is None:
             try:
-                bottom = self._side_facing(self.male_beam, -self.female_beam.ref_sides[self.female_lap_side_index].normal)
-                self.rotation_radius = self.male_beam.get_dimensions_relative_to_side(bottom)[0]
+                lap_side = self.female_lap_side_index
+                bottom = self._side_facing(self.male_beam, -self.female_beam.ref_sides[lap_side].normal)
+                male_width, male_height = self.male_beam.get_dimensions_relative_to_side(bottom)
+                self.rotation_radius = male_width
+                if self.extended:
+                    female_width, female_height = self.female_beam.get_dimensions_relative_to_side(lap_side)
+                    margin = self.MARGIN * min(male_width, male_height, female_width, female_height)
+                    self.rotation_radius = _extended_radius(male_width, female_height, margin)
             except BeamJoiningError:  # an incompatible layout is reported by process_joinery(), the default only needs to exist
                 self.rotation_radius = self.male_beam.width
 
@@ -276,7 +334,7 @@ class XRotationalLapJoint(Joint):
         assert self.male_beam and self.female_beam
         self.check_elements_compatibility(self.elements, raise_error=True)
         layout = self._layout()
-        stretches = self._section_stretches()
+        stretches, through = layout["stretches"], layout["through"]
         letters = [_letter(index) for index in range(len(stretches))] if len(stretches) > 1 else [""]
         # an outer wall about a centre moved towards the male beam must start from the floor on the far side of it
         furthest = _floor_point(layout, max(max(stretch[2], stretch[3]) for stretch in stretches))
@@ -286,8 +344,8 @@ class XRotationalLapJoint(Joint):
                 "make taper_angle smaller, or keep the section's far end further from the axis.".format(self.taper_angle)
             )
 
-        female_features = [self._female_feature(layout, stretch, letter) for stretch, letter in zip(stretches, letters)]
-        male_features = self._male_features(layout, stretches, letters)
+        female_features = [self._female_feature(layout, stretch, letter, flag) for stretch, letter, flag in zip(stretches, letters, through)]
+        male_features = self._male_features(layout, stretches, letters, through)
 
         self.female_beam.add_features(female_features)
         self.male_beam.add_features(male_features)
@@ -300,9 +358,30 @@ class XRotationalLapJoint(Joint):
     def _fail(self, reason):
         raise BeamJoiningError(self.elements, self, debug_info=reason)
 
+    def _split_section(self):
+        """The stretches of the section, see `_stretches`, and whether each reaches through the female beam.
+
+        Without `extended`, the stretches of the section (of a rectangle, the default, one), none of which does. With it,
+        split into segments: at the section's own corners where it has three or more stretches and no `segments` are
+        given, its first and last stretch reaching through, or else by the proportions of `segments`.
+
+        """
+        stretches = _stretches(self.section or [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+        if not self.extended:
+            return stretches, [False] * len(stretches)
+        if self.segments is None and len(stretches) >= 3:
+            low, high = stretches[0][1], stretches[-1][0]
+        else:
+            first, middle, last = self.segments or [1.0, 1.0, 1.0]
+            total = first + middle + last
+            low, high = first / total, (first + middle) / total
+            stretches = _split(stretches, (low, high))
+        return stretches, [stretch[1] <= low + 1e-9 or stretch[0] >= high - 1e-9 for stretch in stretches]
+
     def _section_stretches(self):
-        """The stretches of the section, see `_stretches`: of a rectangle, the default, one."""
-        return _stretches(self.section or [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]])
+        """The stretches of the section, split into segments and fitted into the crossing of the beams with `extended`,
+        see `_split_section` and `_layout`."""
+        return self._layout()["stretches"]
 
     def _side_facing(self, beam, direction):
         for index in range(4):
@@ -329,7 +408,11 @@ class XRotationalLapJoint(Joint):
         `release`, the angle the male beam turns about the axis until it is free, and `sweep`, the angle by which the
         walls' ends on the floor, of every stretch of the section, are turned about the centres of their walls to bring
         all of them a little above the lap face, both in radians;
-        `margin`, how far cuts reach past the beams.
+        `margin`, how far cuts reach past the beams;
+        `bottom`, with `extended`, the Z down to which the walls of the outer segments run, a margin below the female
+        beam, or None;
+        `stretches`, those of `_split_section`, scaled as a whole to fit into the crossing of the beams with `extended`,
+        and `through`, whether each reaches through the female beam.
 
         """
         male, female = self.male_beam, self.female_beam
@@ -424,10 +507,65 @@ class XRotationalLapJoint(Joint):
         # each wall is swept about its centre until all of it lies a margin above the lap face. With taper, a wall that
         # starts inside the floor may need more of a turn than those at the floor's ends, as the outer wall of the stem
         # of an I does, so the ends of every stretch's walls count
-        stretches = self._section_stretches()
+        stretches, through = self._split_section()
+        bottom = None
+        if any(through):
+            # the outer segments are cut through the female beam, which the male beam must fill: beyond the crossing
+            # of the beams, which it would no longer reach, there would be nothing to cut but the female beam
+            if male_bottom > -female_height + eps:
+                self._fail(
+                    "With extended, the outer segments are cut through the female beam, which the male beam must fill, but it stops {:.1f} above the female "
+                    "beam's bottom: make the male beam as high as the female beam and flush with it.".format(male_bottom + female_height)
+                )
+            # fitted into the crossing, keeping its shape: the whole section scaled along the floor from its far end,
+            # whose outer wall meets the lap face at the male beam's far edge, until the walls around the hook of the
+            # outer segments, carried on down, run inside the crossing's bottom corner by the axis, by `CLEARANCE_INSET`,
+            # crossing the male beam's edge there rather than running along it
+            corner = (male_width / 2.0 * (1.0 - 2.0 * self.CLEARANCE_INSET), -female_height)
+            fit = _along(far, near, near_center, _distance(corner, near_center))
+            if fit is None:
+                self._fail(
+                    "With extended, the section has no room between the outer wall and the wall around the hook through the bottom corner of the "
+                    "beams' crossing by the rotation axis: make rotation_radius larger."
+                )
+            nearest = max(max(stretch[4], stretch[5]) for stretch, flag in zip(stretches, through) if flag)
+            scale = min(1.0, fit / nearest)
+            stretches = [stretch[:2] + [s * scale for s in stretch[2:]] for stretch in stretches]
+
+        def floor_point(s):
+            return far[0] + (near[0] - far[0]) * s, far[1] + (near[1] - far[1]) * s
+
         walls = [(s, far_center) for stretch in stretches for s in stretch[2:4]] + [(s, near_center) for stretch in stretches for s in stretch[4:6]]
-        walls = [((far[0] + (near[0] - far[0]) * s, far[1] + (near[1] - far[1]) * s), center) for s, center in walls]
+        walls = [(floor_point(s), center) for s, center in walls]
         sweep = max(_turn_out(point, center) + math.asin(min(1.0, margin / _distance(point, center))) for point, center in walls)
+
+        if any(through):
+            # the walls of the outer segments run along their arcs from the lap face down to a margin below the female
+            # beam, which they must reach before they turn back up, under the centres of their arcs
+            bottom = -(female_height + margin)
+            outer = [stretch for stretch, flag in zip(stretches, through) if flag]
+            # (a taper moves the centre of the outer walls towards them, shortening their reach, and that of the walls
+            # around the hook away, lengthening it)
+            walls = (
+                ("outer wall", far_center, (2, 3), ", or taper_angle smaller" if self.taper_angle > 0.0 else ""),
+                ("wall around the hook", near_center, (4, 5), ", or taper_angle larger"),
+            )
+            for wall, center, ends, taper_hint in walls:
+                reach = min(_distance(floor_point(stretch[end]), center) for stretch in outer for end in ends)
+                if reach < -bottom:
+                    larger = _extended_radius(male_width, female_height, margin)
+                    hint = "make rotation_radius larger" + (", e.g. {:.1f}".format(larger) if larger > radius + eps else "") + taper_hint
+                    self._fail(
+                        "With extended, the walls of the outer segments carry on along their arcs to a margin below the female beam, {:.1f} below the lap face, "
+                        "but the {} turns back up {:.1f} below it, under the centre of its arc: {}.".format(-bottom, wall, reach, hint)
+                    )
+            # turned out about the axis, the male beam comes out last at its bottom corner by the axis, on the wall around
+            # the hook
+            for stretch in outer:
+                for s in stretch[4:6]:
+                    reach = _distance(floor_point(s), near_center)
+                    corner = (min(male_width / 2.0, near_center[0] - math.sqrt(reach**2 - male_bottom**2)), male_bottom)
+                    release = max(release, _turn_out(corner, axis))
         return {
             "origin": origin,
             "x": x,
@@ -451,15 +589,18 @@ class XRotationalLapJoint(Joint):
             "release": release,
             "sweep": sweep,
             "margin": margin,
+            "bottom": bottom,
+            "stretches": stretches,
+            "through": through,
         }
 
     ########################################################################
     # The female beam
     ########################################################################
 
-    def _female_feature(self, layout, stretch, letter):
+    def _female_feature(self, layout, stretch, letter, through=False):
         """A FreeContour removing a stretch of the section swept about the axis, milled from the female beam's side
-        face closer to it."""
+        face closer to it: from the floor up, or `through` the female beam, in an outer segment of an extended lap."""
         t0, t1, far0, far1, near0, near1 = stretch
         v0, v1 = _v(layout, t0), _v(layout, t1)
         ends = [(v0, far0, near0), (v1, far1, near1)]
@@ -468,13 +609,13 @@ class XRotationalLapJoint(Joint):
         else:
             ref_side_index = layout["female_high_side"]
             ends.reverse()
-        name = "Faces 1{0}, 2{0}, 3{0}".format(letter)
+        name = ("Faces 2{0}, 3{0}" if through else "Faces 1{0}, 2{0}, 3{0}").format(letter)
         ref_side = self.female_beam.ref_sides[ref_side_index]
         to_local = Transformation.from_frame(ref_side).inverse()
 
         if abs(far0 - far1) < 1e-9 and abs(near0 - near1) < 1e-9:
             v, far, near = ends[0]
-            curves = self._swept_profile_curves(layout, _floor_point(layout, far), _floor_point(layout, near), v)
+            curves = self._swept_profile_curves(layout, _floor_point(layout, far), _floor_point(layout, near), v, through)
             polyline = NurbsContour(curves, depth=0.0, tessellation_count=self.TESSELLATION_COUNT).to_polyline()
             contour = NurbsContour([curve.transformed(to_local) for curve in curves], depth=abs(v1 - v0), inclination=[0.0], tessellation_count=self.TESSELLATION_COUNT)
         else:
@@ -491,37 +632,72 @@ class XRotationalLapJoint(Joint):
                     for s, center in ((far, layout["far_center"]), (near, layout["near_center"]))
                 ]
                 height = max(top[1] for top in tops) + 0.1 * layout["margin"]
-            principal, associated = [self._swept_profile_polyline(layout, end, steps, height) for end in ends]
+            down = None
+            if through:
+                # both ends turned down alike, so that matching points still lie on the straight lines of the walls, and
+                # across below the lowest of them
+                far_center, near_center = layout["far_center"], layout["near_center"]
+                far_turn = max(_turn_down(_floor_point(layout, far), far_center, layout["bottom"]) for _, far, _ in ends)
+                near_turn = max(_turn_down(_floor_point(layout, near), near_center, layout["bottom"]) for _, _, near in ends)
+                lows = [
+                    _rotated(_floor_point(layout, s), center, turn)[1]
+                    for _, far, near in ends
+                    for s, center, turn in ((far, far_center, far_turn), (near, near_center, near_turn))
+                ]
+                down = (far_turn, near_turn, min(lows) - 0.1 * layout["margin"])
+            principal, associated = [self._swept_profile_polyline(layout, end, steps, height, down) for end in ends]
             polyline = principal
             contour = DualContour(principal.transformed(to_local), associated.transformed(to_local))
         tool_position = FreeContour.parse_tool_position(polyline, ref_side, True)
         return FreeContour(contour, counter_sink=True, tool_position=tool_position, ref_side_index=ref_side_index, name=name)
 
-    def _swept_profile_curves(self, layout, far, near, v):
+    def _swept_profile_curves(self, layout, far, near, v, through=False):
         """The outline of the floor from `far` to `near` swept out of the female beam: the floor, the arc of its near end
         about the centre of the walls around the hook, a line across above the lap face (the floor turned by the sweep,
-        without taper), and the arc of its far end about the centre of the outer walls back down, all exact."""
+        without taper), and the arc of its far end about the centre of the outer walls back down, all exact. `through`
+        the female beam, in an outer segment of an extended lap, the arcs carry on below the floor down to the layout's
+        `bottom`, and a line across there takes the place of the floor."""
         near_center, far_center = layout["near_center"], layout["far_center"]
         sweep = layout["sweep"]
         near_up, far_up = _rotated(near, near_center, -sweep), _rotated(far, far_center, -sweep)
+        if not through:
+            return [
+                Line(_to_model(layout, far, v), _to_model(layout, near, v)),
+                _arc(layout, near_center, near, -sweep, v),
+                Line(_to_model(layout, near_up, v), _to_model(layout, far_up, v)),
+                _arc(layout, far_center, far_up, sweep, v),
+            ]
+        far_turn, near_turn = _turn_down(far, far_center, layout["bottom"]), _turn_down(near, near_center, layout["bottom"])
+        far_low, near_low = _rotated(far, far_center, far_turn), _rotated(near, near_center, near_turn)
         return [
-            Line(_to_model(layout, far, v), _to_model(layout, near, v)),
-            _arc(layout, near_center, near, -sweep, v),
+            Line(_to_model(layout, far_low, v), _to_model(layout, near_low, v)),
+            _arc(layout, near_center, near_low, -(near_turn + sweep), v),
             Line(_to_model(layout, near_up, v), _to_model(layout, far_up, v)),
-            _arc(layout, far_center, far_up, sweep, v),
+            _arc(layout, far_center, far_up, sweep + far_turn, v),
         ]
 
-    def _swept_profile_polyline(self, layout, end, steps, height=None):
+    def _swept_profile_polyline(self, layout, end, steps, height=None, down=None):
         """The same outline as `_swept_profile_curves`, its arcs in `steps` straight pieces each, never short of the
         outline: the pieces of the near arc are chords, lying towards its centre, those of the far arc tangents, lying
         away from its centre. With a `height`, the line across above the lap face goes up to it from the end of the near
-        arc, and back down to the end of the far arc."""
+        arc, and back down to the end of the far arc.
+
+        With `down`, the turns of the far and near arcs below the floor and a Z below both: the arcs carry on down, in
+        pieces of at most `ARC_STEP` alike, and the outline crosses below the female beam at that Z, from straight under
+        the end of the far arc to straight under that of the near arc, instead of along the floor.
+
+        """
         v, far, near = end
         far, near = _floor_point(layout, far), _floor_point(layout, near)
         near_center, far_center = layout["near_center"], layout["far_center"]
         step = layout["sweep"] / steps
         reach = 1.0 / math.cos(step / 2.0)
-        points = [far, near]
+        if down is None:
+            points = [far, near]
+        else:
+            far_turn, near_turn, low = down
+            count = max(1, int(math.ceil(math.degrees(near_turn) / self.ARC_STEP)))
+            points = [_rotated(near, near_center, near_turn * index / count) for index in range(count, -1, -1)]
         points += [_rotated(near, near_center, -step * index) for index in range(1, steps + 1)]
         far_up = _rotated(far, far_center, -step * steps)
         if height is not None:
@@ -531,33 +707,46 @@ class XRotationalLapJoint(Joint):
             corner = _rotated(far, far_center, -step * (index + 0.5))
             points.append((far_center[0] + (corner[0] - far_center[0]) * reach, far_center[1] + (corner[1] - far_center[1]) * reach))
         points.append(far)
+        if down is not None:
+            count = max(1, int(math.ceil(math.degrees(far_turn) / self.ARC_STEP)))
+            part = far_turn / count
+            outward = 1.0 / math.cos(part / 2.0)
+            for index in range(count):
+                corner = _rotated(far, far_center, part * (index + 0.5))
+                points.append((far_center[0] + (corner[0] - far_center[0]) * outward, far_center[1] + (corner[1] - far_center[1]) * outward))
+            far_low = _rotated(far, far_center, far_turn)
+            points += [far_low, (far_low[0], low), (points[0][0], low), points[0]]
         return Polyline([_to_model(layout, point, v) for point in points])
 
     ########################################################################
     # The male beam
     ########################################################################
 
-    def _male_features(self, layout, stretches, letters):
+    def _male_features(self, layout, stretches, letters, through):
         features = []
-        floor = self._floor_pocket(layout)
+        inner = [stretch for stretch, flag in zip(stretches, through) if not flag]  # those which keep the floor
+        floor = self._floor_pocket(layout, inner)
         if floor:
             features.append(floor)
         # the clearances before the walls: cut after them, what lies beyond the floor's ends would be left enclosed by
         # the floor and the walls, a piece of its own, and the geometry keeps only one piece
         # where the section, or a taper, stops the floor short of the male beam's side facing the axis
+        # (in the outer segments of an extended lap, the wall around the hook, carried on down, takes its place)
         short = layout["near"][0] < layout["male_width"] / 2.0 * (1.0 - 1e-9)
-        if short or any(min(stretch[4], stretch[5]) < 1.0 - 1e-9 for stretch in stretches):
-            features.append(self._near_clearance(layout, stretches))
+        if short or any(min(stretch[4], stretch[5]) < 1.0 - 1e-9 for stretch in inner):
+            features.append(self._near_clearance(layout, inner, reach=not any(through)))
         if any(max(stretch[2], stretch[3]) > 1e-9 for stretch in stretches):
             features.append(self._far_clearance(layout, stretches))
-        for stretch, letter in zip(stretches, letters):
-            features.append(self._wall_feature(layout, stretch, True, "Face 2" + letter))
-        for stretch, letter in zip(stretches, letters):
-            features.append(self._wall_feature(layout, stretch, False, "Face 3" + letter))
+        walls = _runs(stretches, letters, through) if any(through) else list(zip(stretches, letters, through))
+        for stretch, letter, flag in walls:
+            features.append(self._wall_feature(layout, stretch, True, "Face 2" + letter, flag))
+        for stretch, letter, flag in walls:
+            features.append(self._wall_feature(layout, stretch, False, "Face 3" + letter, flag))
         return features
 
-    def _floor_pocket(self, layout):
-        """A Pocket removing everything below the floor, across the female beam's width, from the male beam's bottom."""
+    def _floor_pocket(self, layout, stretches):
+        """A Pocket removing everything below the floor, across the `stretches` which keep it (the female beam's width,
+        unless the lap is extended), from the male beam's bottom."""
         near, far = layout["near"], layout["far"]
         half_width = layout["male_width"] / 2.0 + layout["margin"]
         slope = (near[1] - far[1]) / (near[0] - far[0])
@@ -566,23 +755,24 @@ class XRotationalLapJoint(Joint):
         if highest <= layout["male_bottom"]:  # the male beam does not reach down to the floor
             return None
         x, y, z = layout["x"], layout["y"], layout["z"]
-        half_length = layout["female_width"] / 2.0
+        start, end = _v(layout, stretches[0][0]), _v(layout, stretches[-1][1])
         floor_normal = x * -(near[1] - far[1]) + z * (near[0] - far[0])
         volume = polyhedron_from_box_planes(
             Plane(_to_model(layout, near, 0.0), floor_normal),
             Plane(_to_model(layout, (0.0, min(lowest, layout["male_bottom"]) - layout["margin"]), 0.0), z),
             Plane(_to_model(layout, (-half_width, 0.0), 0.0), x),
             Plane(_to_model(layout, (half_width, 0.0), 0.0), x),
-            Plane(_to_model(layout, (0.0, 0.0), -half_length), y),
-            Plane(_to_model(layout, (0.0, 0.0), half_length), y),
+            Plane(_to_model(layout, (0.0, 0.0), start), y),
+            Plane(_to_model(layout, (0.0, 0.0), end), y),
         )
         pocket = Pocket.from_volume_and_element(volume, self.male_beam, ref_side_index=layout["male_bottom_side"])
         pocket.name = "Face 1"
         return pocket
 
-    def _wall_feature(self, layout, stretch, near_wall, name):
+    def _wall_feature(self, layout, stretch, near_wall, name, through=False):
         """A FreeSurface along the arc of the near (Face 2) or far (Face 3) end of a stretch of the floor, from the floor
-        up to the lap face: the wall around the hook milled from the male beam's top, or the outer wall from its bottom."""
+        up to the lap face, or `through` the male beam in an outer segment of an extended lap: the wall around the hook
+        milled from the male beam's top, or the outer wall from its bottom."""
         stretch = _reaching(stretch, self.OVERLAP, self.OVERLAP)
         t0, t1 = stretch[0], stretch[1]
         s0, s1 = (stretch[4], stretch[5]) if near_wall else (stretch[2], stretch[3])
@@ -590,7 +780,7 @@ class XRotationalLapJoint(Joint):
         count = 2 if prismatic else self.SURFACE_SECTIONS
         params = [step / (count - 1.0) for step in range(count)]
         center = layout["near_center"] if near_wall else layout["far_center"]
-        sections = [self._wall_arc(layout, s0 + (s1 - s0) * param, _v(layout, t0 + (t1 - t0) * param), center) for param in params]
+        sections = [self._wall_arc(layout, s0 + (s1 - s0) * param, _v(layout, t0 + (t1 - t0) * param), center, through, near_wall) for param in params]
         if prismatic:
             points = [[section[i][0] for section in sections] for i in range(3)]
             weights = [[section[i][1] for section in sections] for i in range(3)]
@@ -607,7 +797,7 @@ class XRotationalLapJoint(Joint):
         ref_side_index = layout["male_top_side"] if near_wall else layout["male_bottom_side"]
         return FreeSurface.from_surface_and_element(surface, self.male_beam, ref_side_index, name=name)
 
-    def _wall_arc(self, layout, s, v, center):
+    def _wall_arc(self, layout, s, v, center, through=False, near_wall=False):
         """The exact arc about `center`, on the lap face, from the floor's point at `s` up to the lap face, as the control
         points and weights of a rational quadratic, at `v`.
 
@@ -615,12 +805,25 @@ class XRotationalLapJoint(Joint):
         the boolean operations of the geometry kernel do not always survive. Below the floor, the arc only runs through
         what is removed anyway: under the floor, or beyond the floor's near end.
 
+        `through` the male beam, in an outer segment of an extended lap, the arc carries on down to a margin below the
+        male beam's bottom; that of the wall around the hook (`near_wall`) only until a margin past the male beam's side
+        facing the axis, should it leave the male beam there first.
+
         """
         floor_point = _floor_point(layout, s)
         radius = math.hypot(floor_point[0] - center[0], floor_point[1] - center[1])
         floor_angle = math.atan2(floor_point[1] - center[1], floor_point[0] - center[0])
         # short of straight below the centre, where the arc would turn back and no longer be a height field
-        below = min(layout["margin"] / radius, 0.5 * (-math.pi / 2.0 - floor_angle))
+        lowest = -math.pi / 2.0 - floor_angle
+        if through:
+            below = _turn_down(floor_point, center, layout["male_bottom"] - layout["margin"])
+            if near_wall:
+                across = _turn_to_x(floor_point, center, layout["male_width"] / 2.0 + layout["margin"])
+                if across is not None:
+                    below = min(below, across)
+            below = min(below, lowest)
+        else:
+            below = min(layout["margin"] / radius, 0.5 * lowest)
         start = _rotated(floor_point, center, below)
         turn = math.pi + floor_angle + below  # up to the lap face, at the angle of pi
         middle = _rotated(start, center, -turn / 2.0)
@@ -632,19 +835,24 @@ class XRotationalLapJoint(Joint):
             (_to_model(layout, (center[0] - radius, 0.0), v), 1.0),
         ]
 
-    def _near_clearance(self, layout, stretches):
+    def _near_clearance(self, layout, stretches, reach=True):
         """A FreeContour through the male beam removing what lies beyond the floor's near end, where the section does not
-        reach it. Its edge lies `CLEARANCE_INSET` towards the far end, where the floor and the wall around the hook cross
-        it."""
-        # twice as far as the walls, whose ends would otherwise meet its own at a face
-        stretches = _reaching_past_sides(stretches, 2.0 * self.OVERLAP)
-        half_length = layout["female_width"] * (0.5 + 2.0 * self.OVERLAP)
+        reach it, across the `stretches` which keep the floor. Its edge lies `CLEARANCE_INSET` towards the far end, where
+        the floor and the wall around the hook cross it.
+
+        It `reach`es past the female beam's sides, twice as far as the walls, whose ends would otherwise meet its own at
+        a face. Not so into the outer segments of an extended lap, where it would cut a slot into what the male beam
+        keeps below the floor: it ends with the floor's Pocket.
+
+        """
+        if reach:
+            stretches = _reaching_past_sides(stretches, 2.0 * self.OVERLAP)
         edge = layout["male_width"] / 2.0 + layout["margin"]
         inside = self.CLEARANCE_INSET * layout["male_width"]
-        points = [(edge, -half_length)]
+        points = [(edge, _v(layout, stretches[0][0]))]
         for t0, t1, _, _, near0, near1 in stretches:
             points += [(_floor_point(layout, near0)[0] - inside, _v(layout, t0)), (_floor_point(layout, near1)[0] - inside, _v(layout, t1))]
-        points.append((edge, half_length))
+        points.append((edge, _v(layout, stretches[-1][1])))
         points = [point for index, point in enumerate(points) if index == 0 or math.hypot(point[0] - points[index - 1][0], point[1] - points[index - 1][1]) > 1e-9]
         model_points = [self._on_male_top(layout, point) for point in points]
         polyline = Polyline(model_points + [model_points[0]])
@@ -759,6 +967,40 @@ def _v(layout, t):
     return (t - 0.5) * layout["female_width"]
 
 
+def _runs(stretches, letters, through):
+    """The stretches, those which carry on along the same lines as the one before joined into one, with the letters of
+    the first and last, and through the female beam if any of them is.
+
+    The section of an extended lap keeps its shape, so that the walls of a segment carry on those of the one next to it
+    wherever they split a stretch of the section. Built apart, reaching past their ends, the walls of the two would lie
+    almost, not quite, on one another, which the boolean operations of the geometry kernel do not survive. Carried on
+    down through the male beam where the stretch it joins keeps the floor, a wall only runs through what the floor's
+    Pocket removes anyway.
+
+    """
+    runs = []
+    for stretch, letter, flag in zip(stretches, letters, through):
+        if runs:
+            last, first_letter, _, last_flag = runs[-1]
+            if _carries_on(last, stretch):
+                runs[-1] = ([last[0], stretch[1], last[2], stretch[3], last[4], stretch[5]], first_letter, letter, last_flag or flag)
+                continue
+        runs.append((list(stretch), letter, letter, flag))
+    return [(stretch, first if first == last else "{}-{}".format(first, last), flag) for stretch, first, last, flag in runs]
+
+
+def _carries_on(before, after):
+    """Whether the stretch `after` carries on the floor's ends of `before` along the same lines."""
+    for start, end in ((2, 3), (4, 5)):
+        if abs(before[end] - after[start]) > 1e-9:
+            return False
+        slope_before = (before[end] - before[start]) / (before[1] - before[0])
+        slope_after = (after[end] - after[start]) / (after[1] - after[0])
+        if abs(slope_before - slope_after) > 1e-9:
+            return False
+    return True
+
+
 def _reaching(stretch, before, after):
     """The stretch, reaching `before` and `after` past its ends, in fractions of the female beam's width, the ends of its
     floor carried on along the same lines."""
@@ -775,6 +1017,22 @@ def _reaching_past_sides(stretches, overlap):
     return stretches
 
 
+def _split(stretches, levels):
+    """The stretches, split at those of the Ys `levels`, in increasing order, which fall inside them: the ends of the floor
+    of the pieces run on along the same lines."""
+    pieces = []
+    for stretch in stretches:
+        for level in levels:
+            t0, t1 = stretch[0], stretch[1]
+            if t0 + 1e-9 < level < t1 - 1e-9:
+                share = (level - t0) / (t1 - t0)
+                far, near = stretch[2] + (stretch[3] - stretch[2]) * share, stretch[4] + (stretch[5] - stretch[4]) * share
+                pieces.append([t0, level, stretch[2], far, stretch[4], near])
+                stretch = [level, t1, far, stretch[3], near, stretch[5]]
+        pieces.append(stretch)
+    return pieces
+
+
 def _floor_point(layout, s):
     """The (X, Z) of an X of the normalized section, on the floor: 0 at its far end, 1 at its near end."""
     near, far = layout["near"], layout["far"]
@@ -789,6 +1047,46 @@ def _turn_out(point, center):
     """The turn about `center`, on the lap face, which brings `point`, below it and on the side away from the axis, up to
     the lap face."""
     return math.atan2(-point[1], center[0] - point[0])
+
+
+def _extended_radius(width, height, margin):
+    """The rotation radius, at least the male beam's `width`, with which the walls of the outer segments of an extended
+    lap, without taper, reach `margin` below the female beam, `height` high, before they turn back up under the axis: the
+    outer wall through the male beam's far edge at the lap face, and the wall around the hook through its bottom corner
+    by the axis."""
+    depth = height + margin
+    return max(width, width / 2.0 + math.sqrt(depth**2 - height**2), depth - width / 2.0)
+
+
+def _along(start, end, center, distance):
+    """The parameter, from 0 at `start` to 1 at `end`, of the point between them `distance` from `center`, starting
+    further from it and ending closer: 1 if `end` is no closer, None if `start` is not further."""
+    direction = (end[0] - start[0], end[1] - start[1])
+    offset = (start[0] - center[0], start[1] - center[1])
+    if _distance(end, center) >= distance:
+        return 1.0
+    if _distance(start, center) <= distance:
+        return None
+    a = direction[0] ** 2 + direction[1] ** 2
+    b = 2.0 * (offset[0] * direction[0] + offset[1] * direction[1])
+    c = offset[0] ** 2 + offset[1] ** 2 - distance**2
+    return (-b - math.sqrt(b**2 - 4.0 * a * c)) / (2.0 * a)
+
+
+def _turn_down(point, center, depth):
+    """The turn about `center`, on the lap face, which brings `point`, below it and on the side away from the axis, down
+    along its arc to the Z `depth`: at most to straight below the centre, should the arc not reach as deep."""
+    target = -math.pi + math.asin(min(1.0, -depth / _distance(point, center)))
+    return target - math.atan2(point[1] - center[1], point[0] - center[0])
+
+
+def _turn_to_x(point, center, x):
+    """The turn about `center`, on the lap face, which brings `point` down along its arc to the X `x`, or None if the arc
+    turns back up under the centre before."""
+    cosine = (x - center[0]) / _distance(point, center)
+    if cosine >= 0.0:
+        return None
+    return -math.acos(max(-1.0, cosine)) - math.atan2(point[1] - center[1], point[0] - center[0])
 
 
 def _tapered_end(start, other, top, axis, taper, largest=False):

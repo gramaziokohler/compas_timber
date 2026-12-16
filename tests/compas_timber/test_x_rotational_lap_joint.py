@@ -5,6 +5,8 @@ import re
 import pytest
 from compas.data import json_dumps
 from compas.data import json_loads
+from compas.geometry import Box
+from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Point
 from compas.geometry import Rotation
@@ -121,6 +123,40 @@ def tapered_i():
     return model, joint, male, female
 
 
+@pytest.fixture(scope="module")
+def extended():
+    # in thirds across the female beam, about an axis at the default radius, the male beam's width
+    model, joint, male, female, errors = build(extended=True)
+    assert not errors
+    return model, joint, male, female
+
+
+@pytest.fixture(scope="module")
+def extended_chevron():
+    # in thirds, the middle one split in two at the chevron's corners
+    model, joint, male, female, errors = build(section=CHEVRON, extended=True)
+    assert not errors
+    return model, joint, male, female
+
+
+@pytest.fixture(scope="module")
+def extended_i():
+    # at the I's own corners: its flanges reach through the female beam
+    model, joint, male, female, errors = build(section=I_SECTION, extended=True)
+    assert not errors
+    return model, joint, male, female
+
+
+@pytest.fixture(scope="module")
+def extended_tapered():
+    model, joint, male, female, errors = build(extended=True, taper_angle=TAPER, segments=[1, 2, 1])
+    assert not errors
+    return model, joint, male, female
+
+
+EXTENDED = ["extended", "extended_chevron", "extended_i", "extended_tapered"]
+
+
 ########################################################################
 # Parameters and layout
 ########################################################################
@@ -135,6 +171,8 @@ def test_defaults():
     assert joint.cut_plane_bias == 0.5
     assert joint.section is None
     assert joint.taper_angle == 0.0
+    assert not joint.extended
+    assert joint.segments is None
     assert joint.male_beam is male
     assert joint.female_beam is female
 
@@ -232,6 +270,15 @@ def test_check_elements_compatibility():
         ({"male_angle": 80.0}, "right angles"),
         ({"taper_angle": -1.0}, "taper_angle must be 0 or more"),
         ({"taper_angle": 40.0}, "with this layout, at most 33.6, where the wall around the hook would stand upright"),
+        (
+            {"extended": True, "rotation_radius": 85.0},
+            "the wall around the hook turns back up 106.0 below it, under the centre of its arc: make rotation_radius larger, e.g. 100.0, or taper_angle larger",
+        ),
+        (
+            {"extended": True, "rotation_radius": 120.0, "taper_angle": 12.0},
+            "the outer wall turns back up 108.6 below it, under the centre of its arc: make rotation_radius larger, or taper_angle smaller",
+        ),
+        ({"extended": True, "male_height": 60.0, "male_z": 20.0}, "which the male beam must fill, but it stops 40.0 above the female beam's bottom"),
     ],
 )
 def test_layouts_and_parameters_the_joint_cannot_be_made_with_are_reported(kwargs, reason):
@@ -239,6 +286,126 @@ def test_layouts_and_parameters_the_joint_cannot_be_made_with_are_reported(kwarg
 
     assert errors
     assert all(isinstance(error, BeamJoiningError) and reason in error.debug_info for error in errors)
+
+
+########################################################################
+# Extended
+########################################################################
+
+
+def test_an_extended_lap_reaches_through_the_female_beam_by_default(plain, extended):
+    _, joint, _, _ = extended
+
+    assert joint.extended
+    assert joint.segments is None
+    # the male beam's width, which lets the walls of square beams reach a margin below the female beam
+    assert joint.rotation_radius == SIZE
+    assert joint._layout()["bottom"] == pytest.approx(-1.1 * SIZE)
+    assert plain[1]._layout()["bottom"] is None
+
+
+def test_an_extended_lap_is_fitted_into_the_crossing_of_the_beams(extended):
+    _, joint, _, _ = extended
+    layout = joint._layout()
+    half = layout["male_width"] / 2.0
+    inset = 2.0 * XRotationalLapJoint.CLEARANCE_INSET * half
+
+    # in every segment alike: the outer wall meets the lap face at the male beam's far edge, and the wall around the
+    # hook, carried on down in the outer segments, runs just inside the crossing's bottom corner by the axis, instead of
+    # through the floor's near end
+    assert layout["through"] == [True, False, True]
+    for _, _, far0, far1, near0, near1 in layout["stretches"]:
+        assert far0 == far1 == 0.0
+        assert near0 == near1 == pytest.approx(0.4323, abs=1e-4)
+    far, near = _floor_point(layout, 0.0), _floor_point(layout, layout["stretches"][0][4])
+    assert math.dist(far, layout["far_center"]) == pytest.approx(math.dist((-half, 0.0), layout["far_center"]))
+    assert math.dist(near, layout["near_center"]) == pytest.approx(math.dist((half - inset, -layout["female_height"]), layout["near_center"]))
+
+
+@pytest.mark.parametrize("name", ["extended_chevron", "extended_i", "extended_tapered"])
+def test_an_extended_section_keeps_its_shape_scaled_as_a_whole_along_the_floor(name, request):
+    _, joint, _, _ = request.getfixturevalue(name)
+    layout = joint._layout()
+    split, _ = joint._split_section()
+
+    # one scale for all segments, from the floor's far end: the walls of the middle one carry on those of the outer ones,
+    # with no steps but the section's own
+    scale = layout["stretches"][0][4] / split[0][4]
+    assert 0.0 < scale < 1.0
+    for given, fitted in zip(split, layout["stretches"]):
+        assert fitted == pytest.approx(given[:2] + [s * scale for s in given[2:]], abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "section, segments, levels, through",
+    [
+        (None, None, [0.0, 1 / 3, 2 / 3, 1.0], [True, False, True]),
+        (None, [1, 2, 1], [0.0, 0.25, 0.75, 1.0], [True, False, True]),
+        (None, [2, 1, 1], [0.0, 0.5, 0.75, 1.0], [True, False, True]),
+        (CHEVRON, None, [0.0, 1 / 3, 0.5, 2 / 3, 1.0], [True, False, False, True]),
+        # an I has outer segments of its own, its flanges
+        (I_SECTION, None, [0.0, 0.28, 0.72, 1.0], [True, False, True]),
+        (I_SECTION, [1, 1, 1], [0.0, 0.28, 1 / 3, 2 / 3, 0.72, 1.0], [True, True, False, True, True]),
+    ],
+)
+def test_extended_splits_the_section_into_segments(plain, section, segments, levels, through):
+    _, _, male, female = plain
+
+    stretches, flags = XRotationalLapJoint(male, female, section=section, extended=True, segments=segments)._split_section()
+
+    assert [stretch[0] for stretch in stretches] + [stretches[-1][1]] == pytest.approx(levels)
+    assert flags == through
+
+
+def test_the_split_stretches_of_a_chevron_keep_its_outline():
+    joint = XRotationalLapJoint(*build()[2:4], section=CHEVRON, extended=True)
+
+    stretches, _ = joint._split_section()
+
+    # [t0, t1, far0, far1, near0, near1]: at a third of the width, a third of the way from the corners at its ends to that
+    # at half of it
+    assert stretches[0] == pytest.approx([0.0, 1 / 3, 0.2887, 0.0962, 1.0, 0.8075], abs=1e-4)
+    assert stretches[1] == pytest.approx([1 / 3, 0.5, 0.0962, 0.0, 0.8075, 0.7113], abs=1e-4)
+
+
+def test_without_extended_the_section_is_not_split(plain):
+    _, _, male, female = plain
+
+    stretches, flags = XRotationalLapJoint(male, female, section=CHEVRON, segments=[1, 2, 1])._split_section()
+
+    assert stretches == _stretches(CHEVRON)
+    assert flags == [False, False]
+
+
+@pytest.mark.parametrize("segments", [[1, 1], [1, 1, 1, 1], [1, 0, 1], [1, -2, 1]])
+def test_segments_must_be_three_proportions_more_than_0(plain, segments):
+    _, joint, _, _ = plain
+
+    with pytest.raises(ValueError):
+        joint.segments = segments
+    assert joint.segments is None
+
+
+def test_segments_are_stored_as_floats(plain):
+    _, joint, _, _ = plain
+
+    joint.segments = (1, 2, 1)
+    try:
+        assert joint.segments == [1.0, 2.0, 1.0]
+    finally:
+        joint.segments = None
+
+
+def test_an_extended_lap_is_released_once_the_male_beams_bottom_is_out(extended):
+    _, joint, _, _ = extended
+    layout = joint._layout()
+    _, other, _, _, _ = build(rotation_radius=joint.rotation_radius)
+
+    # in the outer segments, the male beam reaches its bottom, and where the wall around the hook leaves it there, just
+    # inside its corner by the axis, it comes out last
+    corner = (layout["male_width"] / 2.0 * (1.0 - 2.0 * XRotationalLapJoint.CLEARANCE_INSET), layout["male_bottom"])
+    assert joint.release_angle == pytest.approx(math.degrees(math.atan2(-corner[1], layout["radius"] - corner[0])))
+    assert other.release_angle < joint.release_angle
 
 
 ########################################################################
@@ -300,7 +467,7 @@ def test_the_tapered_tongue_has_play_once_it_turns(tapered):
     assert plays[1] == pytest.approx((2.662, 1.308), abs=1e-3)
 
 
-@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"])
+@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"] + EXTENDED)
 def test_the_sweep_brings_every_wall_of_every_stretch_a_margin_above_the_lap_face(name, request):
     layout = request.getfixturevalue(name)[1]._layout()
 
@@ -349,6 +516,62 @@ def test_features_of_a_tapered_lap(tapered):
     assert isinstance(female.features[0].contour_param_object, NurbsContour)
     # the floor stops short of the male beam's side facing the axis: what lies beyond it is milled through the male beam
     assert names(male) == [(Pocket, "Face 1"), (FreeContour, "Face 2 clearance"), (FreeSurface, "Face 2"), (FreeSurface, "Face 3")]
+
+
+def test_features_of_an_extended_lap(extended):
+    _, _, male, female = extended
+
+    # the outer segments through the female beam, without a floor
+    assert names(female) == [(FreeContour, "Faces 2A, 3A"), (FreeContour, "Faces 1B, 2B, 3B"), (FreeContour, "Faces 2C, 3C")]
+    assert all(isinstance(feature.contour_param_object, NurbsContour) for feature in female.features)
+    # the floor ends short of the male beam's side in the middle segment too, and the walls of the three segments, which
+    # carry on one another, are one each
+    assert names(male) == [
+        (Pocket, "Face 1"),
+        (FreeContour, "Face 2 clearance"),
+        (FreeSurface, "Face 2A-C"),
+        (FreeSurface, "Face 3A-C"),
+    ]
+
+
+def test_features_of_an_extended_chevron(extended_chevron):
+    _, _, male, female = extended_chevron
+
+    assert names(female) == [
+        (FreeContour, "Faces 2A, 3A"),
+        (FreeContour, "Faces 1B, 2B, 3B"),
+        (FreeContour, "Faces 1C, 2C, 3C"),
+        (FreeContour, "Faces 2D, 3D"),
+    ]
+    assert all(isinstance(feature.contour_param_object, DualContour) for feature in female.features)
+    # the walls of either half of the chevron, split by the segments, are one
+    assert [name for _, name in names(male)] == ["Face 1", "Face 2 clearance", "Face 3 clearance", "Face 2A-B", "Face 2C-D", "Face 3A-B", "Face 3C-D"]
+
+
+def test_the_walls_of_an_extended_i_are_one_where_the_segments_split_its_web():
+    _, _, male, _, errors = build(section=I_SECTION, extended=True, segments=[1, 1, 1])
+
+    assert not errors
+    assert [feature.name for feature in male.features if isinstance(feature, FreeSurface)] == ["Face 2A", "Face 2B-D", "Face 2E", "Face 3A", "Face 3B-D", "Face 3E"]
+
+
+@pytest.mark.parametrize("name", ["extended", "extended_chevron"])
+def test_only_the_outer_segments_are_milled_from_below_the_female_beam(name, request):
+    _, joint, _, female = request.getfixturevalue(name)
+    layout = joint._layout()
+
+    def lowest(feature):
+        contour = feature.contour_param_object
+        if isinstance(contour, DualContour):
+            points = list(contour.principal_contour) + list(contour.associated_contour)
+        else:  # the line across below the female beam, or the floor, and the control points of the arcs
+            points = [point for segment in contour.segments for point in ((segment.start, segment.end) if isinstance(segment, Line) else segment.points)]
+        frame = female.ref_sides[feature.ref_side_index]
+        return min((frame.to_world_coordinates(point) - layout["origin"]).dot(layout["z"]) for point in points)
+
+    assert lowest(female.features[0]) <= layout["bottom"] + 1e-6
+    assert lowest(female.features[-1]) <= layout["bottom"] + 1e-6
+    assert all(lowest(feature) > -layout["female_height"] for feature in female.features[1:-1])
 
 
 def test_walls_are_milled_around_the_hook_from_the_top_and_outside_from_the_bottom(plain):
@@ -420,6 +643,16 @@ def test_btlx_names_the_processings(chevron):
     ]
 
 
+def test_btlx_roundtrip_of_an_extended_chevron(extended_chevron):
+    model, _, male, female = extended_chevron
+
+    reader = BTLxReader()
+    read = reader.xml_to_model(BTLxWriter().model_to_xml(model))
+
+    assert not reader.errors
+    assert [names(beam) for beam in read.beams] == [names(female), names(male)]
+
+
 def test_btlx_roundtrip(chevron):
     model, _, male, female = chevron
 
@@ -453,6 +686,18 @@ def test_data_roundtrip_keeps_the_taper(tapered_chevron):
     assert not copy.process_joinery()
 
 
+def test_data_roundtrip_keeps_extended_and_the_segments(extended_tapered):
+    model, joint, _, _ = extended_tapered
+
+    copy = json_loads(json_dumps(model))
+    other = list(copy.joints)[0]
+
+    assert other.extended
+    assert other.segments == [1.0, 2.0, 1.0]
+    assert json.loads(json_dumps(other, minimal=True)) == json.loads(json_dumps(joint, minimal=True))
+    assert not copy.process_joinery()
+
+
 ########################################################################
 # Geometry
 ########################################################################
@@ -469,6 +714,70 @@ def test_the_male_beam_keeps_what_the_female_beam_loses(name, request):
     _, _, male, female = request.getfixturevalue(name)
 
     assert tongue_volume(male, female) == pytest.approx(pocket_volume(female), rel=3e-3)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"] + EXTENDED)
+def test_neither_beam_is_cut_outside_their_crossing(name, request):
+    _, joint, male, female = request.getfixturevalue(name)
+    layout = joint._layout()
+    # the male beam's width along the female beam, the female beam's width, from the lap face to the female beam's bottom
+    center = layout["origin"] - layout["z"] * layout["female_height"] / 2.0
+    crossing = Brep.from_box(Box(layout["male_width"], layout["female_width"], layout["female_height"], Frame(center, layout["x"], layout["y"])))
+
+    def lost_outside(beam):
+        blank = Brep.from_box(beam.blank)
+        return (blank.volume - overlap(blank, crossing)) - (beam.geometry.volume - overlap(beam.geometry, crossing))
+
+    # but for the male beam's cuts reaching 1/50000 of the female beam's width past its sides, which keeps their faces
+    # from lying on one another
+    assert abs(lost_outside(female)) < 1e-4 * tongue_volume(male, female)
+    assert abs(lost_outside(male)) < 1e-4 * tongue_volume(male, female)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("name", EXTENDED)
+def test_the_male_beam_of_an_extended_lap_keeps_what_the_female_beam_loses(name, request):
+    _, _, male, female = request.getfixturevalue(name)
+
+    # the straight pieces of the arcs of a stretch changing along the width, lying outside the outer wall, now run through
+    # the female beam's full height
+    assert tongue_volume(male, female) == pytest.approx(pocket_volume(female), rel=5e-3)
+
+
+@pytest.mark.requires_occ
+def test_the_female_beam_is_cut_through_in_the_outer_segments_and_bridged_in_the_middle_one(extended):
+    _, joint, male, female = extended
+    layout = joint._layout()
+    outer = layout["stretches"][0]
+    far_center, near_center = layout["far_center"], layout["near_center"]
+    far_radius = math.dist(_floor_point(layout, outer[2]), far_center)
+    near_radius = math.dist(_floor_point(layout, outer[4]), near_center)
+
+    def box(x0, x1, y0, y1, z0, z1):
+        return Brep.from_box(Box(x1 - x0, y1 - y0, z1 - z0, Frame(Point((x0 + x1) / 2.0, (y0 + y1) / 2.0, (z0 + z1) / 2.0), Vector(1, 0, 0), Vector(0, 1, 0))))
+
+    def arc(center, radius, depth):
+        # further from the axis the less deep
+        return center[0] - math.sqrt(radius**2 - depth**2)
+
+    # in either outer segment, all the way down, in slices 2 deep: between the arcs, the male beam in place of the female
+    # beam, which keeps its hook beyond the wall around it, between the arc and the male beam's side
+    for y0, y1 in ((-48.0, -20.0), (20.0, 48.0)):
+        for depth in (5.0, 25.0, 50.0, 75.0, 95.0):
+            far, near = arc(far_center, far_radius, depth + 1.0) + 0.5, arc(near_center, near_radius, depth - 1.0) - 0.5
+            between = box(far, near, y0, y1, 49.0 - depth, 51.0 - depth)
+            assert overlap(between, female.geometry) == pytest.approx(0.0, abs=1e-3)
+            assert overlap(between, male.geometry) == pytest.approx((near - far) * (y1 - y0) * 2.0, rel=1e-6)
+            beyond = arc(near_center, near_radius, depth + 1.0) + 0.5
+            if beyond < 49.5:
+                hook = box(beyond, 49.5, y0, y1, 49.0 - depth, 51.0 - depth)
+                assert overlap(hook, female.geometry) == pytest.approx((49.5 - beyond) * (y1 - y0) * 2.0, rel=1e-6)
+                assert overlap(hook, male.geometry) == pytest.approx(0.0, abs=1e-3)
+    # below the floor, in the middle one, the female beam's bridge
+    bridge = box(-5.0, 5.0, -10.0, 10.0, -50.0, -40.0)
+    assert overlap(bridge, female.geometry) == pytest.approx(10.0 * 20.0 * 10.0, rel=1e-6)
+    assert overlap(bridge, male.geometry) == pytest.approx(0.0, abs=1e-3)
 
 
 @pytest.mark.requires_occ
@@ -493,7 +802,7 @@ def test_tongue_of_a_plain_lap_is_the_section_across_the_width(plain):
 
 
 @pytest.mark.requires_occ
-@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"])
+@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"] + EXTENDED)
 def test_the_male_beam_swings_out_about_the_axis(name, request):
     _, joint, male, female = request.getfixturevalue(name)
     axis = joint.rotation_axis
@@ -548,4 +857,15 @@ def test_the_hook_holds_the_male_beam_down(name, request):
 
     lifted = male.geometry.transformed(Translation.from_vector(Vector(0, 0, 10)))
 
+    assert overlap(lifted, female.geometry) > 20 * tolerance(male, female)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("name", EXTENDED)
+def test_the_hooks_of_an_extended_lap_hold_the_male_beam_down(name, request):
+    _, _, male, female = request.getfixturevalue(name)
+
+    lifted = male.geometry.transformed(Translation.from_vector(Vector(0, 0, 10)))
+
+    # and those of the outer segments, through the female beam's full height
     assert overlap(lifted, female.geometry) > 20 * tolerance(male, female)

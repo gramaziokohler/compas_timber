@@ -711,8 +711,6 @@ class BTLxPart(BTLxGenericPart):
             scaled_geometry = self.element.geometry.scaled(self._scale_factor)
             for face in scaled_geometry.faces:
                 pts = []
-                # not `face.surface.frame_at()`: a planar face's surface is a Plane, which has none.
-                frame = face.frame_at()
                 edges = face.boundary.edges[1:]
                 pts = [face.boundary.edges[0].start_vertex.point, face.boundary.edges[0].end_vertex.point]
                 overflow = len(edges)
@@ -725,12 +723,16 @@ class BTLxPart(BTLxGenericPart):
                         elif TOL.is_allclose(edge.end_vertex.point, pts[-1]) and (edge.start_vertex.point not in pts):  # edge.end_vertex is the last point in pts
                             pts.append(edges.pop(i).start_vertex.point)
                     overflow -= 1
-                pts = correct_polyline_direction(pts, frame.normal)
 
                 if len(pts) != len(face.edges):
                     print("edge count doesnt match point count, BTLxPart shape will be incorrect")
 
                 if len(pts) > 2:
+                    # only now: a face with fewer corners, such as a sliver without area which a boolean operation can
+                    # leave between faces lying on one another, has no frame.
+                    # not `face.surface.frame_at()`: a planar face's surface is a Plane, which has none.
+                    frame = face.frame_at()
+                    pts = correct_polyline_direction(pts, frame.normal)
                     for pt in pts:
                         if pt in brep_vertex_points:
                             brep_indices.append(brep_vertex_points.index(pt))

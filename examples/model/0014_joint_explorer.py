@@ -8,12 +8,17 @@ and runs `process_joinery()` again, so what you see is exactly what the library 
 * Joint parameters: the arguments of the joint's constructor. Parameters marked "auto" are left to the joint, which
   derives them from the beams; the slider shows the value it picked. Touch the slider to take over, press
   "Reset joint parameters" to hand them back.
-* Display: pull the beams apart to look inside the joint, ghost the uncut blanks, show the centerlines, show the
-  BTLx processings: what each one removes from the uncut blank on its own, in a colour of its own, which the list of
-  features names, the beams drawn as outlines meanwhile. Processings may overlap, as each is defined on the blank. Exploding
+* Display: pull the beams apart to look inside the joint, ghost the uncut blanks, show the centerlines (the beams drawn
+  as outlines meanwhile), show the BTLx processings: what each one removes from the uncut blank on its own, in a colour
+  of its own, which the list of features names, the beams drawn as outlines meanwhile. Processings may overlap, as each is defined on the blank. Exploding
   moves each piece along the direction it is inserted in, which the explorer derives per joint type from the joint's
   own cuts (see "Insertion directions" below). A rotational tenon or lap is swung out about its rotation axis instead,
-  which is drawn in red, with the circle the tenon's centerline (or the male beam's, on the lap face) follows.
+  which is drawn dash-dotted in magenta, with the circle the tenon's centerline (or the male beam's, on the lap face)
+  follows in teal. An extended rotational lap cuts the female beam through in the outer segments of its section, which
+  the section's preview hatches; its segments are "auto" at the section's own corners, if it has three or more
+  stretches, or else 1 : 1 : 1.
+* Graphics: as in the figures of the papers on these joints, the beams are near-white clay on a soft shadow, with ink
+  edges, magenta numbers which the list in the side dock repeats, and dashed edges for the blanks.
 * "Copy code" puts a script that rebuilds the current state on the clipboard (and prints it).
 
 Needs the `viz` extras (``pip install -e ".[viz]"``). Run with::
@@ -46,7 +51,9 @@ import math
 import os
 import time
 
+import numpy as np
 from compas.colors import Color
+from compas.data import Data
 from compas.geometry import Circle
 from compas.geometry import Frame
 from compas.geometry import Line
@@ -56,6 +63,9 @@ from compas.geometry import Rotation
 from compas.geometry import Sphere
 from compas.geometry import Translation
 from compas.geometry import Vector
+from compas.scene import register
+from compas.scene import register_scene_objects
+from compas.tolerance import TOL
 from compas_brep import Brep
 from compas_viewer import Viewer
 from compas_viewer.components import Button
@@ -65,14 +75,19 @@ from compas_viewer.components.boundcomponent import BoundComponent
 from compas_viewer.components.component import Component
 from compas_viewer.components.container import Container
 from compas_viewer.config import Config
+from compas_viewer.scene import Tag
+from compas_viewer.scene import TagObject
+from compas_viewer.scene import ViewerSceneObject
 from PySide6.QtCore import QFileSystemWatcher
 from PySide6.QtCore import QPointF
 from PySide6.QtCore import QRectF
 from PySide6.QtCore import QSize
 from PySide6.QtCore import Qt
 from PySide6.QtCore import QTimer
+from PySide6.QtGui import QBrush
 from PySide6.QtGui import QColor
 from PySide6.QtGui import QPainter
+from PySide6.QtGui import QPainterPath
 from PySide6.QtGui import QPalette
 from PySide6.QtGui import QPen
 from PySide6.QtGui import QPolygonF
@@ -83,6 +98,7 @@ from PySide6.QtWidgets import QLabel
 from PySide6.QtWidgets import QSlider
 from PySide6.QtWidgets import QVBoxLayout
 from PySide6.QtWidgets import QWidget
+from scipy.ndimage import gaussian_filter
 
 from compas_timber.connections import BallNodeJoint
 from compas_timber.connections import EndMillType
@@ -265,6 +281,17 @@ SECTIONS = {
 
 RECTANGLE = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
 
+# the proportions of the segments of an extended lap across the female beam, along the section's Y: outer, middle, outer
+SEGMENTS = {
+    "auto": None,  # at the section's own corners, if it has three or more stretches, or else 1 : 1 : 1
+    "1 : 1 : 1": [1.0, 1.0, 1.0],
+    "1 : 2 : 1": [1.0, 2.0, 1.0],
+    "1 : 3 : 1": [1.0, 3.0, 1.0],
+    "2 : 1 : 2": [2.0, 1.0, 2.0],
+    "1 : 1 : 2": [1.0, 1.0, 2.0],
+    "2 : 1 : 1": [2.0, 1.0, 1.0],
+}
+
 # its choices grow by the sections read from a file, after a separator (see `JointExplorer.on_sections`); last in its
 # list, so that the outline of the section sits right below it
 SECTION = choice("section", "Section", list(SECTIONS), default="Rectangle", mapping=dict(SECTIONS))
@@ -276,6 +303,8 @@ ROTATIONAL_LAP = [
     toggle("flip_lap_side", "Flip lap side"),
     toggle("flip_axis", "Flip axis (other side of the male beam)"),
     angle("taper_angle", "Taper angle (walls off the arcs, at the floor)", 0.0, 15.0, default=0.0, step=0.5),
+    toggle("extended", "Extended (outer segments through)"),
+    choice("segments", "Segments (outer : middle : outer)", list(SEGMENTS), default="auto", mapping=SEGMENTS),
     SECTION,
 ]
 
@@ -764,6 +793,7 @@ class SectionCanvas(QWidget):
         super().__init__()
         self.points = RECTANGLE
         self.failed = False
+        self.through = []  # the bands of the section's Y, normalized, which reach through the female beam
         self.setMinimumHeight(150)
 
     def sizeHint(self):
@@ -787,9 +817,27 @@ class SectionCanvas(QWidget):
         xs, ys = [point[0] for point in self.points], [point[1] for point in self.points]
         dx, dy = (max(xs) - min(xs)) or 1.0, (max(ys) - min(ys)) or 1.0
         corners = [QPointF(left + side * (x - min(xs)) / dx, top + side * (1.0 - (y - min(ys)) / dy)) for x, y in zip(xs, ys)]
-        painter.setBrush(QColor(BEAM_COLORS[0].hex))
+        painter.setBrush(QColor(TEAL_PALE.hex))
         painter.setPen(QPen(QColor(ERROR_COLOR if self.failed else EDGE_COLOR.hex), 2.0 if self.failed else 1.5))
         painter.drawPolygon(QPolygonF(corners))
+        if self.through:
+            # the outer segments of an extended lap hatched, and dashed where they meet the middle one
+            outline = QPainterPath()
+            outline.addPolygon(QPolygonF(corners))
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(QColor(TEAL.hex), Qt.BDiagPattern))
+            for t0, t1 in self.through:
+                band = QPainterPath()
+                band.addRect(QRectF(left - 1.0, top + side * (1.0 - t1), side + 2.0, side * (t1 - t0)))
+                painter.drawPath(outline.intersected(band))
+            pen = QPen(QColor(TEAL.hex), 1.0)
+            pen.setStyle(Qt.DashLine)
+            painter.setPen(pen)
+            for t in sorted(set(t for band in self.through for t in band) - {0.0, 1.0}):
+                painter.drawLine(QPointF(left - 6.0, top + side * (1.0 - t)), QPointF(left + side + 6.0, top + side * (1.0 - t)))
+            painter.setPen(QPen(QColor(ERROR_COLOR if self.failed else EDGE_COLOR.hex), 2.0 if self.failed else 1.5))
+            painter.setBrush(Qt.NoBrush)
+            painter.drawPolygon(QPolygonF(corners))
         painter.setBrush(QColor(EDGE_COLOR.hex))
         for corner in corners:
             painter.drawEllipse(corner, 2.0, 2.0)
@@ -824,9 +872,10 @@ class SectionPreview(Component):
         layout.addWidget(self.caption)
         self.widget.setLayout(layout)
 
-    def show(self, points, failed, caption):
+    def show(self, points, failed, caption, through=None):
         self.canvas.points = points or RECTANGLE
         self.canvas.failed = failed
+        self.canvas.through = through or []
         self.canvas.update()
         self.caption.setText(caption)
 
@@ -835,17 +884,247 @@ class SectionPreview(Component):
 # The explorer
 # ==========================================================================
 
-BEAM_COLORS = [Color.from_hex("#e3b778"), Color.from_hex("#9fbcd6"), Color.from_hex("#b5d1a0")]
-EDGE_COLOR = Color.from_hex("#4d4d4d")
-BLANK_COLOR = Color.from_hex("#bfbfbf")
-FASTENER_COLOR = Color.from_hex("#8c8c8c")
-AXIS_COLOR = Color.from_hex("#d6453d")
-# while the processings are shown, which lie in and behind the beams as much as beside them, the beams are drawn as
-# their edges only: this viewer pales whatever lies behind a see-through face almost to white
-PROCESSING_OPACITY = 1.0
-# none of them blue or orange, the colours of the beams' outlines
-PROCESSING_COLORS = [Color.from_hex(c) for c in ("#e15759", "#59a14f", "#b07aa1", "#76b7b2", "#edc948", "#ff9da7", "#9c755f", "#d37295", "#5b5ea6", "#9a9b3a")]
+# ==========================================================================
+# Graphic style
+# ==========================================================================
+#
+# As in the figures of the papers on these joints: near-white clay solids, lit from above and a little darker towards
+# the ground, on a soft shadow, with ink edges and dashed hidden ones; magenta numbers and rotation axis, teal for what
+# turns about it.
+
+INK = Color.from_hex("#1d1d1b")
+HIDDEN_INK = Color.from_hex("#3c3c3b")
+GREY = Color.from_hex("#9d9d9c")
+MAGENTA = Color.from_hex("#e8196c")
+TEAL = Color.from_hex("#189494")
+TEAL_PALE = Color.from_hex("#d3ebeb")
+
+BEAM_TINTS = [Color(1.0, 1.0, 1.0), Color(0.905, 0.955, 0.955), Color(0.97, 0.915, 0.935)]  # the clay of each beam
+EDGE_COLOR = INK
+FASTENER_TINT = Color(0.8, 0.8, 0.8)
+AXIS_COLOR = MAGENTA
+CIRCLE_COLOR = TEAL
+NUMBER_COLOR = MAGENTA
+NUMBER_HEIGHT = 40  # pixels
+# a bold sans serif for the numbers where there is one, else the viewer's own
+BOLD_FONTS = ("C:/Windows/Fonts/arialbd.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+NUMBER_FONT = next((path for path in BOLD_FONTS if os.path.exists(path)), None)
+PROCESSING_COLORS = [Color.from_hex(c) for c in ("#e8196c", "#189494", "#730932", "#72bcbc", "#f08cb4", "#0e5f5f", "#9d9d9c", "#b4447a")]
+PROCESSING_FILL = 0.55  # how far towards white the volume of a processing is filled, its edges in the full colour
 ERROR_COLOR = "#e5533d"  # readable on the viewer's light and dark themes
+
+# dash and gap lengths along a line [mm]
+CENTERLINE_OVERSHOOT = 0.4  # past the ends of a beam, in beam heights
+DASHED = (10.0, 7.0)
+DASH_DOT = (28.0, 7.0, 1.5, 7.0)
+
+# each vector points towards its light: the one which shades the solids comes from above the viewer's left shoulder,
+# the one they cast their shadow along from behind them, at the opening view, as in the figures
+SHADE_LIGHT = (0.485, -0.237, 0.85)
+SHADES = (0.84, 1.0)  # the shade of a face turned away from the light, and of one facing it
+GRADIENT = 0.06  # how much darker a solid is at its bottom than at its top
+SHADOW_CASTS = (((-0.3, 0.14, 1.0), 0.3, 0.45), ((0.0, 0.0, 1.0), 0.32, 0.12))  # light, weight, blur [beam heights]
+SHADOW_GREY = 0.42
+SHADOW_RESOLUTION = 160  # grid points along each side of the ground under the shadow
+
+
+class Drawing(Data):
+    """Geometry in the viewer's own terms: triangles and line segments, with a colour for each of their points.
+
+    Parameters
+    ----------
+    faces : tuple, optional
+        The positions (n, 3), RGBA colours (n, 4) and triangles (m, 3) of the faces, the triangles counterclockwise
+        seen from the outside.
+    lines : tuple, optional
+        The positions (2k, 3), RGBA colours (2k, 4) and segments (k, 2) of the lines.
+    two_sided : bool, optional
+        Whether the faces are also seen from behind.
+
+    """
+
+    def __init__(self, faces=None, lines=None, two_sided=True, name=None):
+        super(Drawing, self).__init__(name=name)
+        self.faces = faces
+        self.lines = lines
+        self.two_sided = two_sided
+        self.normals = None  # of the clay of a solid, to shade it again when it turns, see `clay`
+        self.tint = None
+
+    @property
+    def __data__(self):
+        return {}
+
+
+class DrawingObject(ViewerSceneObject):
+    """Hands a :class:`Drawing` to the viewer as it is."""
+
+    def _read_lines_data(self):
+        return self.item.lines
+
+    def _read_frontfaces_data(self):
+        return self.item.faces
+
+    def _read_backfaces_data(self):
+        if self.item.faces is None or not self.item.two_sided:
+            return None
+        positions, colors, triangles = self.item.faces
+        return positions, colors, triangles[:, ::-1]
+
+
+class Ground(Drawing):
+    """The ground the solids stand on, white but for their shadow: it can't be picked, and is seen from above only."""
+
+
+class GroundObject(DrawingObject):
+    def init(self):
+        super(GroundObject, self).init()
+        self.viewer.scene.instance_colors.pop(self.instance_color.rgb255, None)  # a click on it picks nothing
+
+
+def register_drawing():
+    register_scene_objects()  # the plugins first: they are only collected while nothing else is registered
+    register(Drawing, DrawingObject, context="Viewer")
+    register(Ground, GroundObject, context="Viewer")
+
+
+def rgba(color, count):
+    return np.tile(np.array(color.rgba, dtype=float), (count, 1))
+
+
+def clay_colors(vertices, normals, tint):
+    """The colour of each vertex of a clay solid: lighter the more it faces the light, which lights a face from straight
+    above in full, and darker towards its bottom."""
+    light = np.array(SHADE_LIGHT, dtype=float)
+    light /= np.linalg.norm(light)
+    lit = np.clip(normals.dot(light) / light[2], 0.0, 1.0)
+    shade = SHADES[0] + (SHADES[1] - SHADES[0]) * lit
+    z = vertices[:, 2]
+    if z.max() - z.min() > 1e-9:
+        shade = shade * (1.0 - GRADIENT * (1.0 - (z - z.min()) / (z.max() - z.min())))
+    colors = np.ones((len(vertices), 4))
+    colors[:, :3] = np.clip(shade[:, None] * np.array(tint.rgb, dtype=float)[None, :], 0.0, 1.0)
+    return colors
+
+
+def clay(brep, tint, linecolor=INK):
+    """A solid in clay, with its edges.
+
+    The tessellation of a Brep gives each of its faces vertices of their own, so the normal of a vertex, the average of
+    the triangles around it, is smooth across a curved face and keeps the edges between faces sharp."""
+    mesh, boundaries = brep.to_tesselation(TOL.lineardeflection)
+    vertices, triangles = mesh.to_vertices_and_faces(triangulated=True)
+    vertices = np.array(vertices, dtype=float).reshape(-1, 3)
+    triangles = np.array(triangles, dtype=int).reshape(-1, 3)
+    corners = vertices[triangles]
+    areas = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])  # normals, as long as twice the area
+    normals = np.zeros_like(vertices)
+    np.add.at(normals, triangles.ravel(), np.repeat(areas, 3, axis=0))
+    lengths = np.linalg.norm(normals, axis=1)
+    normals /= np.where(lengths > 1e-12, lengths, 1.0)[:, None]
+
+    segments = [[a, b] for polyline in boundaries for a, b in zip(polyline.points, polyline.points[1:])]
+    drawing = Drawing(faces=(vertices, clay_colors(vertices, normals, tint), triangles), lines=strokes(segments, linecolor))
+    drawing.normals, drawing.tint = normals, tint
+    return drawing
+
+
+def reshade(drawing, transformation):
+    """Shades the clay of a solid for where `transformation` takes it, e.g. a turn which brings its top to the side."""
+    matrix = np.array(transformation.matrix, dtype=float)
+    vertices, _, triangles = drawing.faces
+    moved = vertices.dot(matrix[:3, :3].T) + matrix[:3, 3]
+    normals = drawing.normals.dot(matrix[:3, :3].T)
+    drawing.faces = (vertices, clay_colors(moved, normals, drawing.tint), triangles)
+
+
+def dashes(start, end, pattern):
+    """The dashes of a line from `start` to `end`, along a pattern of dash and gap lengths which starts at `start`."""
+    start, end = np.asarray(start, dtype=float), np.asarray(end, dtype=float)
+    length = np.linalg.norm(end - start)
+    if length < 1e-9:
+        return []
+    direction = (end - start) / length
+    pieces, position, index = [], 0.0, 0
+    while position < length:
+        step = pattern[index % len(pattern)]
+        if index % 2 == 0:
+            pieces.append((start + direction * position, start + direction * min(position + step, length)))
+        position += step
+        index += 1
+    return pieces
+
+
+def strokes(segments, color, pattern=None):
+    """Line segments (pairs of points) in one colour, dashed along `pattern` if given."""
+    pieces = [piece for a, b in segments for piece in dashes(a, b, pattern)] if pattern else segments
+    positions = np.array(pieces, dtype=float).reshape(-1, 3)
+    return positions, rgba(color, len(positions)), np.arange(len(positions)).reshape(-1, 2)
+
+
+def polyline_segments(points):
+    return list(zip(points[:-1], points[1:]))
+
+
+def convex_hull(points):
+    """The convex hull of 2D points, counterclockwise (Andrew's monotone chain)."""
+    points = sorted(set(map(tuple, np.round(points, 9))))
+    if len(points) < 3:
+        return points
+
+    def half(sequence):
+        hull = []
+        for point in sequence:
+            while len(hull) >= 2 and (hull[-1][0] - hull[-2][0]) * (point[1] - hull[-2][1]) - (hull[-1][1] - hull[-2][1]) * (point[0] - hull[-2][0]) <= 0:
+                hull.pop()
+            hull.append(point)
+        return hull
+
+    lower, upper = half(points), half(reversed(points))
+    return lower[:-1] + upper[:-1]
+
+
+def shadow(solids, size, floor):
+    """The soft shadow of `solids` (the corners of each, model coordinates) on the ground under them and below `floor`,
+    as faces: white, the background, where the shadow fades out.
+
+    Each cast, along its light, blurred by its share of `size`, adds its weight. The ground is opaque: with the
+    viewer's blending, a see-through one would make the window see-through where the shadow is light."""
+    corners = np.array(solids, dtype=float).reshape(len(solids), -1, 3)
+    ground = min(corners[:, :, 2].min(), floor) - 0.5
+    casts = []
+    for light, weight, blur in SHADOW_CASTS:
+        light = np.array(light, dtype=float)
+        flat = corners[:, :, :2] - light[None, None, :2] * ((corners[:, :, 2] - ground) / light[2])[:, :, None]
+        casts.append((flat, weight, blur * size))
+    reach = 3.0 * max(sigma for _, _, sigma in casts)
+    every = np.concatenate([flat.reshape(-1, 2) for flat, _, _ in casts])
+    (x0, y0), (x1, y1) = every.min(axis=0) - reach, every.max(axis=0) + reach
+
+    n = SHADOW_RESOLUTION
+    xs, ys = np.linspace(x0, x1, n), np.linspace(y0, y1, n)
+    gx, gy = np.meshgrid(xs, ys)  # rows along y
+    darkness = np.zeros((n, n))
+    for flat, weight, sigma in casts:
+        mask = np.zeros((n, n), dtype=bool)
+        for outline in flat:
+            hull = convex_hull(outline)
+            if len(hull) < 3:
+                continue
+            inside = np.ones((n, n), dtype=bool)
+            for (ax, ay), (bx, by) in zip(hull, hull[1:] + hull[:1]):
+                inside &= (bx - ax) * (gy - ay) - (by - ay) * (gx - ax) >= 0.0
+            mask |= inside
+        cell = ((y1 - y0) / (n - 1), (x1 - x0) / (n - 1))
+        darkness += weight * gaussian_filter(mask.astype(float), sigma=(sigma / cell[0], sigma / cell[1]), mode="constant")
+
+    positions = np.column_stack([gx.ravel(), gy.ravel(), np.full(n * n, ground)])
+    colors = np.ones((n * n, 4))
+    colors[:, :3] = 1.0 - (1.0 - SHADOW_GREY) * np.clip(darkness.ravel(), 0.0, 1.0)[:, None]
+    index = np.arange(n * n).reshape(n, n)
+    a, b, c, d = index[:-1, :-1].ravel(), index[:-1, 1:].ravel(), index[1:, 1:].ravel(), index[1:, :-1].ravel()
+    triangles = np.concatenate([np.column_stack([a, b, c]), np.column_stack([a, c, d])])  # counterclockwise from above
+    return positions, colors, triangles
 
 
 class JointExplorer(object):
@@ -863,6 +1142,7 @@ class JointExplorer(object):
     """
 
     def __init__(self, viewer, joint_name, sections_path=None):
+        register_drawing()
         self.viewer = viewer
         self.state = {"joint": joint_name}
         self.beam_settings = {}
@@ -874,6 +1154,7 @@ class JointExplorer(object):
         self.model = None
         self.layout = []
         self.objects = []  # (scene object, explode direction)
+        self.shadow = None  # the scene object of the shadow, and the corners of the solids which cast it, with their motions
         self.processings = {}  # per index of a beam: [(feature, color, pieces in model coordinates, error)]
         self.param_widgets = {}
         self.section_preview = None
@@ -1066,13 +1347,37 @@ class JointExplorer(object):
             return
         points = SECTION.mapping.get(self.joint_values.get(SECTION.name))
         note = self.section_note or "Draw your own in Rhino: start the explorer with <tt>--sections &lt;file&gt;</tt>."
-        self.section_preview.show(points, failed, note)
+        through = []
+        if isinstance(self.joint, XRotationalLapJoint) and self.joint.extended:
+            # as the joint splits the section
+            stretches, flags = self.joint._split_section()
+            through = [(stretch[0], stretch[1]) for stretch, flag in zip(stretches, flags) if flag]
+            note = "Hatched: the outer segments, through the female beam.<br>" + note
+        self.section_preview.show(points, failed, note, through)
 
     def on_explode(self, component, value):
         for obj, motion in self.objects:
             obj.transformation = motion.at(value)
             obj.update()
+            if isinstance(motion, Swing) and isinstance(obj.item, Drawing) and obj.item.normals is not None:
+                reshade(obj.item, obj.transformation)  # a turn shows the clay new sides of it
+                obj.update(update_transform=False, update_data=True)
+        self._update_shadow()
         self.viewer.renderer.update()
+
+    def _shadow_faces(self):
+        _, solids, floor = self.shadow
+        size = max(self.beam_settings.get("main_height", 100.0), self.beam_settings.get("cross_height", 100.0))
+        corners = [motion.at(self.display["explode"]).matrix for _, motion in solids]
+        corners = [np.array([list(point) + [1.0] for point in points]).dot(np.array(matrix).T)[:, :3] for (points, _), matrix in zip(solids, corners)]
+        return shadow(corners, size, floor)
+
+    def _update_shadow(self):
+        if self.shadow is None:
+            return
+        obj = self.shadow[0]
+        obj.item.faces = self._shadow_faces()
+        obj.update(update_transform=False, update_data=True)
 
     # ----------------------------------------------------------------------
     # model
@@ -1195,41 +1500,53 @@ class JointExplorer(object):
         circle = Circle(radius, frame=Frame.from_plane(Plane(axis.start, axis.direction)))
         return [Line(axis.start - axis.direction * reach, axis.start + axis.direction * reach), circle.to_polyline(n=96)]
 
+    @staticmethod
+    def _number_position(beam):
+        """Where the number of a beam goes: on top of it, near its end farther from the joint."""
+        start, end = beam.centerline.start, beam.centerline.end
+        far, near = (end, start) if Vector(*end).length >= Vector(*start).length else (start, end)
+        return Point(*(far + (near - far) * 0.12)) + beam.frame.zaxis * (beam.height * 0.5) + UP * (beam.height * 0.15)
+
     def _draw(self, beams, geometries):
         volumes, items = [], []
         motions = self.explode_motions(beams)
+        # the beams as their edges only, around the volumes of their processings or their centerlines
+        outline = bool(self.processings) or self.display["show_centerlines"]
         for index, (beam, geometry, motion) in enumerate(zip(beams, geometries, motions)):
             name = self.spec.roles[index].replace("_", " ")
-            color = BEAM_COLORS[index % len(BEAM_COLORS)]
-            outline = bool(self.processings)
-            items.append(
-                (
-                    geometry,
-                    motion,
-                    dict(
-                        name=name,
-                        facecolor=color,
-                        linecolor=color.darkened(30) if outline else EDGE_COLOR,
-                        show_faces=not outline,
-                        linewidth=2 if outline else 1,
-                        show_points=False,
-                    ),
-                )
-            )
+            tint = BEAM_TINTS[index % len(BEAM_TINTS)]
+            if isinstance(geometry, Brep):
+                kwargs = dict(name=name, show_faces=not outline, linewidth=1.2 if outline else 1.8, show_points=False)
+                items.append((clay(geometry, tint), motion, kwargs))
+            else:
+                items.append((geometry, motion, dict(name=name, facecolor=tint, linecolor=EDGE_COLOR, show_faces=not outline, show_points=False)))
             if self.display["show_blanks"]:
-                items.append((beam.blank, motion, dict(name=name + " blank", facecolor=BLANK_COLOR, linecolor=BLANK_COLOR, opacity=0.2, show_points=False)))
+                blank = beam.blank
+                edges = [(blank.points[a], blank.points[b]) for a, b in blank.edges]
+                items.append((Drawing(lines=strokes(edges, HIDDEN_INK, DASHED)), motion, dict(name=name + " blank", linewidth=1.0)))
             if self.display["show_centerlines"]:
-                items.append((beam.centerline, motion, dict(name=name + " centerline", linecolor=Color.red(), linewidth=2)))
+                line = beam.centerline
+                overshoot = line.direction * (CENTERLINE_OVERSHOOT * max(beam.width, beam.height))
+                ends = (line.start - overshoot, line.end + overshoot)
+                items.append((Drawing(lines=strokes([ends], GREY, DASH_DOT)), motion, dict(name=name + " centerline", linewidth=1.5)))
+            number = Tag(str(index + 1), self._number_position(beam), color=NUMBER_COLOR, height=NUMBER_HEIGHT, font=NUMBER_FONT)
+            items.append((number, motion, dict(name=name + " number")))
             for feature, volume_color, pieces, _ in self.processings.get(index, []):
                 label = "{} {}".format(name, self._feature_label(feature))
-                kwargs = dict(name=label, facecolor=volume_color, linecolor=volume_color.darkened(40), linewidth=2, opacity=PROCESSING_OPACITY, show_points=False)
-                volumes.extend((piece, motion, kwargs) for piece in pieces)
+                fill = Color(*[c + (1.0 - c) * PROCESSING_FILL for c in volume_color.rgb])
+                volumes.extend((clay(piece, fill, linecolor=volume_color), motion, dict(name=label, linewidth=2.0, show_points=False)) for piece in pieces)
         items = volumes + items
         still = Slide(Vector(0, 0, 0))
         for geometry in self._fasteners():
-            items.append((geometry, still, dict(name="fastener", facecolor=FASTENER_COLOR, show_lines=False, show_points=False)))
-        for line, width in zip(self._rotation_axis(), (3, 1)):
-            items.append((line, still, dict(name="rotation axis", linecolor=AXIS_COLOR, linewidth=width)))
+            if isinstance(geometry, Brep):
+                items.append((clay(geometry, FASTENER_TINT, linecolor=HIDDEN_INK), still, dict(name="fastener", show_lines=False, show_points=False)))
+            else:
+                items.append((geometry, still, dict(name="fastener", facecolor=FASTENER_TINT, show_lines=False, show_points=False)))
+        lines = self._rotation_axis()
+        if lines:
+            axis, circle = lines
+            items.append((Drawing(lines=strokes([(axis.start, axis.end)], AXIS_COLOR, DASH_DOT)), still, dict(name="rotation axis", linewidth=2.5)))
+            items.append((Drawing(lines=strokes(polyline_segments(circle.points), CIRCLE_COLOR)), still, dict(name="rotation circle", linewidth=1.5)))
 
         scene = self.viewer.scene
         running = self.viewer.running
@@ -1237,29 +1554,45 @@ class JointExplorer(object):
         try:
             for obj, _ in self.objects:
                 scene.remove(obj)
+            if self.shadow is not None:
+                scene.remove(self.shadow[0])
             self.objects = []
             for item, motion, kwargs in items:
                 obj = scene.add(item, **kwargs)
                 obj.transformation = motion.at(self.display["explode"])
+                if isinstance(motion, Swing) and isinstance(item, Drawing) and item.normals is not None:
+                    reshade(item, obj.transformation)
                 self.objects.append((obj, motion))
+            # under the beams and the lines drawn about the joint, e.g. the circle of the rotation axis
+            solids = [([list(point) for point in beam.blank.points], motion) for beam, motion in zip(beams, motions)]
+            floor = min([point[2] for line in lines for point in (line.points if hasattr(line, "points") else (line.start, line.end))] or [0.0])
+            self.shadow = (None, solids, floor)
+            ground = Ground(faces=self._shadow_faces(), two_sided=False)
+            self.shadow = (scene.add(ground, name="shadow", show_lines=False, show_points=False), solids, floor)
         finally:
             self.viewer.running = running
         if running:
-            self.viewer.renderer.rebuild_buffers()
-            self.viewer.renderer.update()
+            renderer = self.viewer.renderer
+            renderer.rebuild_buffers()
+            # the viewer makes the texture of a tag when it starts only, and leaves the tags out of rebuild_buffers()
+            renderer.makeCurrent()
+            for obj, _ in self.objects:
+                if isinstance(obj, TagObject):
+                    obj.init()
+            renderer.update()
 
     def _report(self, beams, errors, elapsed):
         lines = []
         skipped = 0
         for index, beam in enumerate(beams):
-            color = BEAM_COLORS[index % len(BEAM_COLORS)].hex
+            number = '<b style="color:{}">{}</b>&nbsp;&nbsp;'.format(NUMBER_COLOR.hex, index + 1)
             role = self.spec.roles[index].replace("_", " ")
             processings = self.processings.get(index)
             if processings is None:
                 features = ", ".join(self._feature_label(feature) for feature in beam.features) or "no features"
-                lines.append('<span style="color:{}">&#9632;</span> <b>{}</b>: {}'.format(color, role, features))
+                lines.append("{}<b>{}</b>: {}".format(number, role, features))
             else:  # one per line, in the colour of its volume
-                lines.append('<span style="color:{}">&#9632;</span> <b>{}</b>:{}'.format(color, role, "" if processings else " no features"))
+                lines.append("{}<b>{}</b>:{}".format(number, role, "" if processings else " no features"))
                 for feature, volume_color, pieces, error in processings:
                     note = ""
                     if error is not None:
@@ -1340,20 +1673,29 @@ class JointExplorer(object):
         self.status("Copied the code for {} to the clipboard".format(self.spec.name))
 
 
-if __name__ == "__main__":
+def make_viewer():
     config = Config()
     config.window.title = "compas_timber Joint Explorer"
     config.window.width = 1500
     config.window.height = 950
     config.ui.sidedock.show = True
     config.ui.sidebar.show = False
-    config.renderer.gridsize = (3000.0, 30, 3000.0, 30)
+    config.renderer.show_grid = False  # the solids stand on their shadow
+    config.renderer.backgroundcolor = Color.white()
+    config.renderer.selectioncolor = MAGENTA
+    config.camera.fov = 30.0  # nearer to the parallel views of the figures
 
     viewer = Viewer(config=config)
+    viewer.renderer.camera.near = 10.0  # not the default 0.1: in front of a face, its edges would flicker
     viewer.renderer.camera.far = 1000000.0
-    viewer.renderer.camera.position = [2100.0, 1300.0, 1500.0]  # looking into the joint, from the side of the main beam
+    viewer.renderer.camera.position = [2600.0, 1610.0, 1860.0]  # looking into the joint, from the side of the main beam
     viewer.renderer.camera.target = [0.0, 0.0, 0.0]
     viewer.renderer.camera.pandelta = 0.05
+    return viewer
+
+
+if __name__ == "__main__":
+    viewer = make_viewer()
 
     parser = argparse.ArgumentParser(description="Pick a joint type and play with its design parameters.")
     parser.add_argument("joint", nargs="?", help='the joint to start with, as named in the dropdown, e.g. "X-Rotational Lap"')
