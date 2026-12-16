@@ -422,6 +422,50 @@ classDiagram
          +SUPPORTED_TOPOLOGY = TOPO_T
       }
 
+      class TRotationalTenonMortiseJoint {
+         +SUPPORTED_TOPOLOGY = TOPO_T
+         +start_y : float
+         +start_depth : float
+         +rotation : float
+         +length : float
+         +width : float
+         +height : float
+         +tenon_shape : str
+         +shape_radius : float
+         +rotation_radius : float
+         +axis_offset : float
+         +taper_angle : float
+         +end_mill : str
+         +tool_angle : float
+         +tool_diameter : float
+         +features : list
+         +main_beam : Beam
+         +cross_beam : Beam
+         +rotation_axis : Line
+         +start_width : float
+         +release_angle : float
+         +return_angle : float
+      }
+
+      class XRotationalLapJoint {
+         +SUPPORTED_TOPOLOGY = TOPO_X
+         +rotation_radius : float
+         +angle : float
+         +cut_plane_bias : float
+         +flip_lap_side : bool
+         +flip_axis : bool
+         +section : list
+         +taper_angle : float
+         +extended : bool
+         +segments : list
+         +features : list
+         +male_beam : Beam
+         +female_beam : Beam
+         +female_lap_side_index : int
+         +rotation_axis : Line
+         +release_angle : float
+      }
+
       class ISimpleScarf {
          +SUPPORTED_TOPOLOGY = TOPO_I
          +length : float
@@ -532,6 +576,8 @@ classDiagram
       MortiseTenonJoint <|-- TTenonMortiseJoint
       MortiseTenonJoint <|-- LTenonMortiseJoint
       MortiseTenonJoint <|-- TOliGinaJoint
+      Joint <|-- TRotationalTenonMortiseJoint
+      Joint <|-- XRotationalLapJoint
       Joint <|-- ISimpleScarf
       Joint <|-- XNotchJoint
       Joint <|-- PlateJoint
@@ -968,6 +1014,20 @@ classDiagram
          +scale(factor)
       }
 
+      class ParametricProcessing {
+         +volumes_from_params_and_element(element)
+         +apply(geometry, element)
+         +scale(factor)
+      }
+
+      class FreeSurface {
+         +surface : NurbsPatch
+         +TESSELLATION_COUNT : int
+         +from_surface_and_element(surface, element, ref_side_index=0, **kwargs)
+         +volumes_from_params_and_element(element)
+         +scale(factor)
+      }
+
       class Text {
          +start_x : float
          +start_y : float
@@ -1066,6 +1126,8 @@ classDiagram
       BTLxProcessing <|-- FrenchRidgeLap
       BTLxProcessing <|-- SimpleScarf
       BTLxProcessing <|-- FreeContour
+      BTLxProcessing <|-- ParametricProcessing
+      ParametricProcessing <|-- FreeSurface
       BTLxProcessing <|-- Text
       BTLxProcessing <|-- LongitudinalCut
 

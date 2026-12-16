@@ -1,6 +1,7 @@
 import math
 import os
 import uuid
+import warnings
 import xml.dom.minidom as MD
 import xml.etree.ElementTree as ET
 from abc import ABC
@@ -10,22 +11,36 @@ from dataclasses import dataclass
 from datetime import date
 from datetime import datetime
 from itertools import chain
+from itertools import count
+from typing import Iterator
+from typing import Optional
+from typing import Union
 from warnings import warn
 
 import compas
 from compas.data import Data
 from compas.geometry import Frame
+from compas.geometry import Line
 from compas.geometry import Plane
+from compas.geometry import Point
+from compas.geometry import Polygon
+from compas.geometry import Polyhedron
+from compas.geometry import Polyline
 from compas.geometry import Transformation
+from compas.geometry import Vector
 from compas.geometry import angle_vectors
+from compas.plugins import PluginNotInstalledError
 from compas.tolerance import TOL
+from compas_brep import Brep
+from compas_brep.curves import NurbsCurve
+from compas_brep.errors import BrepError
 
 import compas_timber
 from compas_timber.errors import BTLxProcessingError
 from compas_timber.errors import FeatureApplicationError
 from compas_timber.geometry import brep_from_outlines
+from compas_timber.geometry import oriented_polyhedron
 from compas_timber.utils import correct_polyline_direction
-from compas_timber.utils import move_polyline_segment_to_plane
 
 
 class BTLxWriter(object):
@@ -43,34 +58,52 @@ class BTLxWriter(object):
         The name of the file. Defaults to None.
     comment : str, optional
         A comment to be included in the file. Defaults to None.
+    version : str, optional
+        The BTLx version to declare in the file, e.g. "2.2.0". Defaults to :attr:`BTLX_VERSION`. Consumers
+        may accept a processing only if the declared version covers it, so it should name a version of the
+        specification which covers everything written. NURBS contour segments are defined from 2.0.0 on.
+    tessellate : bool, optional
+        If True, any type which registered a tessellated serializer is written through that instead, for
+        consumers which do not support it. :class:`~compas_timber.fabrication.NurbsContour` registers one
+        and is written as straight ``Line`` segments. The model itself is left alone. Defaults to False.
 
 
     """
 
     SERIALIZERS = {}
+    TESSELLATED_SERIALIZERS = {}
 
     POINT_PRECISION = 3
     ANGLE_PRECISION = 3
-    FILE_ATTRIBUTES = OrderedDict(
-        [
-            ("xmlns", "https://www.design2machine.com"),
-            ("Version", "2.0.0"),
-            ("Language", "en"),
-            ("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
-            (
-                "xsi:schemaLocation",
-                "https://www.design2machine.com https://www.design2machine.com/btlx/btlx_2_0_0.xsd",
-            ),
-        ]
-    )
+    # knots and weights are parametric, not millimeters, so POINT_PRECISION would distort the curve
+    NURBS_PARAM_PRECISION = 12
+    BTLX_VERSION = "2.3.0"
 
-    def __init__(self, project_name=None, company_name=None, file_name=None, comment=None):
+    def __init__(self, project_name=None, company_name=None, file_name=None, comment=None, version=None, tessellate=False):
         self.company_name = company_name
         self.file_name = file_name
         self.comment = comment
+        self.version = version or self.BTLX_VERSION
+        self.tessellate = tessellate
         self._project_name = project_name or "COMPAS Timber Project"
         self._tolerance = TOL
         self._errors = []
+
+    @property
+    def FILE_ATTRIBUTES(self):
+        """The attributes of the root ``BTLx`` element, built from :attr:`version`."""
+        return OrderedDict(
+            [
+                ("xmlns", "https://www.design2machine.com"),
+                ("Version", self.version),
+                ("Language", "en"),
+                ("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance"),
+                (
+                    "xsi:schemaLocation",
+                    "https://www.design2machine.com https://www.design2machine.com/btlx/btlx_{}.xsd".format(self.version.replace(".", "_")),
+                ),
+            ]
+        )
 
     @property
     def errors(self):
@@ -267,17 +300,30 @@ class BTLxWriter(object):
         # create processings element for the part if there are any
         if element.features:
             processings_element = ET.Element("Processings")
+            process_ids = count(1)
             for feature in element.features:
                 try:
-                    processing_element = self._create_processing(feature)
+                    # BTLx always uses mm
+                    processing = feature.scaled(1000.0) if self._tolerance.unit == "M" else feature
+                    processing_element = self._create_processing(processing)
                 except ValueError as ex:
                     self._errors.append(BTLxProcessingError("Failed to create processing: {}".format(ex), part, feature))
                 else:
+                    self._assign_process_ids(processing_element, process_ids)
                     processings_element.append(processing_element)
             part_element.append(processings_element)
         if element._geometry:
             part_element.append(part.et_shape)
         return part_element
+
+    @classmethod
+    def _assign_process_ids(cls, processing_element: ET.Element, process_ids: Iterator[int]) -> None:
+        # ProcessID must be unique within a part, and non-zero. A processing knows nothing about its
+        # siblings, so they are numbered here, where the whole part is known.
+        if processing_element.get("ProcessID") is not None:
+            processing_element.set("ProcessID", str(next(process_ids)))
+        for child in processing_element:
+            cls._assign_process_ids(child, process_ids)
 
     def _create_processing(self, processing):
         """Creates a processing element. This method creates the subprocess elements and appends them to the processing element.
@@ -285,7 +331,7 @@ class BTLxWriter(object):
         Parameters
         ----------
         processing : :class:`~compas_timber.fabrication.btlx.BTLxProcessing`
-            The processing object.
+            The processing object, with its parameters in mm.
 
         Returns
         -------
@@ -293,20 +339,22 @@ class BTLxWriter(object):
             The processing element.
 
         """
-        assert self._tolerance
-        # BTLx always uses mm
-        if self._tolerance.unit == "M":
-            processing = processing.scaled(1000.0)
-
         processing_params = processing.params
         params_dict = processing_params.as_dict()
 
+        # the tag is the type of the processing, while its Name attribute may carry a label of its own
         processing_element = ET.Element(
-            processing_params.header_attributes["Name"],
+            processing.PROCESSING_NAME,
             processing_params.header_attributes,
         )
 
         for key, value in params_dict.items():
+            if isinstance(value, list):
+                # repeated element:
+                # <Element /><Element />
+                processing_element.extend(self._element_from_complex_param(item) for item in value)
+                continue
+
             if isinstance(value, dict):
                 # childless element:
                 # <Element key1="value1" key2="value2" />
@@ -327,18 +375,24 @@ class BTLxWriter(object):
             processing_element.append(param)
 
         if processing.subprocessings:  # TODO: expose this in Params as well so this logic only interacts with it
+            parent = processing_element
+            if processing.WRAPS_SUBPROCESSINGS:
+                parent = ET.Element("Processings")
+                processing_element.insert(0, parent)
             for subprocessing in processing.subprocessings:
-                processing_element.append(self._create_processing(subprocessing))
+                parent.append(self._create_processing(subprocessing))
         return processing_element
 
     def _element_from_complex_param(self, param):
-        serializer = self.SERIALIZERS.get(type(param).__name__, None)
+        type_name = type(param).__name__
+        serializer = self.TESSELLATED_SERIALIZERS.get(type_name) if self.tessellate else None
+        serializer = serializer or self.SERIALIZERS.get(type_name)
         if not serializer:
             raise ValueError("No serializer found for type: {}".format(type(param)))
         return serializer(param)
 
     @classmethod
-    def register_type_serializer(cls, type_, serializer):
+    def register_type_serializer(cls, type_, serializer, tessellated=None):
         """Register a type and its serializer.
 
         Parameters
@@ -347,9 +401,14 @@ class BTLxWriter(object):
             The name of the type to be serialized, i.e. its ``__name__`` attribute.
         serializer : callable
             The serializer function. Takes an instance of the named type and returns an XML element which corresponds with it.
+        tessellated : callable, optional
+            The serializer to use instead when the writer was asked to tessellate, for a type which not
+            every BTLx consumer supports. If none is given, the type is written the same way either way.
 
         """
         cls.SERIALIZERS[type_] = serializer
+        if tessellated:
+            cls.TESSELLATED_SERIALIZERS[type_] = tessellated
 
 
 class BTLxGenericPart(object):
@@ -652,8 +711,6 @@ class BTLxPart(BTLxGenericPart):
             scaled_geometry = self.element.geometry.scaled(self._scale_factor)
             for face in scaled_geometry.faces:
                 pts = []
-                # not `face.surface.frame_at()`: a planar face's surface is a Plane, which has none.
-                frame = face.frame_at()
                 edges = face.boundary.edges[1:]
                 pts = [face.boundary.edges[0].start_vertex.point, face.boundary.edges[0].end_vertex.point]
                 overflow = len(edges)
@@ -666,12 +723,16 @@ class BTLxPart(BTLxGenericPart):
                         elif TOL.is_allclose(edge.end_vertex.point, pts[-1]) and (edge.start_vertex.point not in pts):  # edge.end_vertex is the last point in pts
                             pts.append(edges.pop(i).start_vertex.point)
                     overflow -= 1
-                pts = correct_polyline_direction(pts, frame.normal)
 
                 if len(pts) != len(face.edges):
                     print("edge count doesnt match point count, BTLxPart shape will be incorrect")
 
                 if len(pts) > 2:
+                    # only now: a face with fewer corners, such as a sliver without area which a boolean operation can
+                    # leave between faces lying on one another, has no frame.
+                    # not `face.surface.frame_at()`: a planar face's surface is a Plane, which has none.
+                    frame = face.frame_at()
+                    pts = correct_polyline_direction(pts, frame.normal)
                     for pt in pts:
                         if pt in brep_vertex_points:
                             brep_indices.append(brep_vertex_points.index(pt))
@@ -786,6 +847,16 @@ class AttributeSpec(object):
     type : type
         The type used for deserialization (e.g. ``float``, ``bool``, ``str``).
         Defaults to ``str``.
+    default : object, optional
+        The default value. Only used by :class:`ParametricProcessing`.
+    limits : tuple(float, float), optional
+        The inclusive (min, max) range of the value. Only used by :class:`ParametricProcessing`.
+    choices : tuple, optional
+        The allowed values. Only used by :class:`ParametricProcessing`.
+    scales : bool, optional
+        True if the value is a length, which changes with the model's units. Only used by :class:`ParametricProcessing`.
+    multiple : bool, optional
+        True if the element can repeat. The python attribute is then a list.
 
     Examples
     --------
@@ -799,6 +870,11 @@ class AttributeSpec(object):
 
     python_name: str
     type: type = str  # type: ignore
+    default: object = None
+    limits: tuple = None  # type: ignore
+    choices: tuple = None  # type: ignore
+    scales: bool = False
+    multiple: bool = False
 
 
 class BTLxProcessing(Data, ABC):
@@ -818,6 +894,9 @@ class BTLxProcessing(Data, ABC):
         If True, the processing creates a counter sink. Only used by specific processing types.
     tool_position : :class:`~compas_timber.fabrication.AlignmentType`
         The position of the tool relative to the beam. Can be 'left', 'center', or 'right'. Only used by specific processing types.
+    name : str, optional
+        A label of the processing, e.g. the face of a joint it makes, written as its ``Name`` in BTLx. If None,
+        ``PROCESSING_NAME`` is written instead.
     PROCESSING_NAME : str
         The name of the process.
     ATTRIBUTE_MAP : dict
@@ -830,6 +909,9 @@ class BTLxProcessing(Data, ABC):
         The BTLx processing parameters for serialization.
 
     """
+
+    HAS_REFERENCE_PLANE = True  # False for the processings which the BTLx schema derives from ProcessingBaseType
+    WRAPS_SUBPROCESSINGS = False  # True if the BTLx schema nests the subprocessings in a <Processings> element
 
     # Header attributes mapping: BTLx XML attribute name -> (python_param_name, type_or_converter)
     HEADER_ATTRIBUTE_MAP = {
@@ -845,7 +927,10 @@ class BTLxProcessing(Data, ABC):
 
     @property
     def __data__(self):
-        return {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id, "is_joinery": self.is_joinery}
+        data = {"ref_side_index": self.ref_side_index, "priority": self.priority, "process_id": self.process_id, "is_joinery": self.is_joinery}
+        if self._name is not None:
+            data["name"] = self._name
+        return data
 
     def __init__(self, ref_side_index=None, priority=0, process_id=0, tool_id=None, counter_sink=None, tool_position=None, name=None, process=None, is_joinery=True):
         super(BTLxProcessing, self).__init__()
@@ -899,6 +984,12 @@ class BTLxProcessing(Data, ABC):
     @property
     def name(self):
         return self._name
+
+    @name.setter
+    def name(self, value):
+        # a label of this processing, such as the face of a joint it makes. It is written as the Name attribute of the
+        # processing in BTLx, which is otherwise the processing's type
+        self._name = value
 
     @property
     def process(self):
@@ -955,7 +1046,140 @@ class BTLxProcessing(Data, ABC):
         # type: (float) -> BTLxProcessing
         new_instance = self.copy()
         new_instance.scale(factor)
+        if self.subprocessings:
+            new_instance.subprocessings = [subprocessing.scaled(factor) for subprocessing in self.subprocessings]
         return new_instance
+
+
+def _spec_property(spec):
+    """Creates the validated property of an :class:`AttributeSpec`."""
+    attr_name = "_" + spec.python_name
+
+    def getter(self):
+        return getattr(self, attr_name)
+
+    def setter(self, value):
+        if value is not None:
+            if spec.limits and not spec.limits[0] <= value <= spec.limits[1]:
+                raise ValueError("{} must be between {} and {}. Got: {}".format(spec.python_name, spec.limits[0], spec.limits[1], value))
+            if spec.choices and value not in spec.choices:
+                raise ValueError("{} must be one of {}. Got: {}".format(spec.python_name, spec.choices, value))
+            if spec.type is bool and not isinstance(value, bool):
+                raise ValueError("{} must be a boolean. Got: {}".format(spec.python_name, value))
+        setattr(self, attr_name, value)
+
+    return property(getter, setter)
+
+
+class ParametricProcessing(BTLxProcessing):
+    """Base class for processings which are fully described by the entries of their ``ATTRIBUTE_MAP``.
+
+    Each :class:`AttributeSpec` provides a validated property, a keyword argument of ``__init__``, an entry of ``__data__``
+    and, if it is a length, scaling. A property defined explicitly on the subclass takes precedence over the generated one.
+
+    The entries of ``ATTRIBUTE_MAP`` must follow the order of the elements in the BTLx schema, which is an `xs:sequence`.
+
+    """
+
+    def __init_subclass__(cls, **kwargs):
+        for spec in cls.__dict__.get("ATTRIBUTE_MAP", {}).values():
+            if spec.python_name not in cls.__dict__:
+                setattr(cls, spec.python_name, _spec_property(spec))
+        super(ParametricProcessing, cls).__init_subclass__(**kwargs)
+
+    def __init__(self, **kwargs):
+        values = {spec.python_name: kwargs.pop(spec.python_name, spec.default) for spec in self.ATTRIBUTE_MAP.values()}
+        subprocessings = kwargs.pop("subprocessings", None)
+        super(ParametricProcessing, self).__init__(**kwargs)
+        self.subprocessings = subprocessings
+        for name, value in values.items():
+            setattr(self, name, value)
+
+    @property
+    def __data__(self):
+        data = super(ParametricProcessing, self).__data__
+        for spec in self.ATTRIBUTE_MAP.values():
+            data[spec.python_name] = getattr(self, spec.python_name)
+        for name in ("tool_id", "counter_sink", "tool_position"):
+            if getattr(self, name) is not None:
+                data[name] = getattr(self, name)
+        if self.subprocessings:
+            data["subprocessings"] = self.subprocessings
+        return data
+
+    def scale(self, factor):
+        """Scale the length parameters of this processing.
+
+        Parameters
+        ----------
+        factor : float
+            The scaling factor.
+
+        """
+        for spec in self.ATTRIBUTE_MAP.values():
+            value = getattr(self, spec.python_name)
+            if spec.scales and value is not None:
+                setattr(self, spec.python_name, value * factor)
+        for subprocessing in self.subprocessings or []:
+            subprocessing.scale(factor)
+
+    def volumes_from_params_and_element(self, element):
+        """The volumes this processing removes from the element.
+
+        Processings which leave the element's volume as it is (e.g. marking, or nailing) have no volumes.
+
+        Parameters
+        ----------
+        element : :class:`~compas_timber.base.TimberElement`
+            The element this processing is applied to.
+
+        Returns
+        -------
+        list(:class:`~compas.geometry.Polyhedron` or :class:`~compas_brep.Brep`)
+            The volumes, in model coordinates.
+
+        """
+        return []
+
+    def apply(self, geometry, element):
+        """Subtract the volumes of this processing from the element's geometry.
+
+        Parameters
+        ----------
+        geometry : :class:`~compas_brep.Brep`
+            The element's geometry, in the element's local coordinates.
+        element : :class:`~compas_timber.base.TimberElement`
+            The element this processing is applied to.
+
+        Raises
+        ------
+        :class:`~compas_timber.errors.FeatureApplicationError`
+            If a volume cannot be generated or subtracted.
+
+        Returns
+        -------
+        :class:`~compas_brep.Brep`
+            The resulting geometry.
+
+        """
+        try:
+            volumes = self.volumes_from_params_and_element(element)
+        except Exception as ex:
+            raise FeatureApplicationError(None, geometry, "Failed to generate the {} volume: {}".format(self.PROCESSING_NAME, ex))
+
+        for volume in volumes:
+            if isinstance(volume, Polyhedron):
+                volume = Brep.from_mesh(oriented_polyhedron(volume).to_mesh())
+            local_volume = volume.transformed(element.transformation_to_local())
+            try:
+                # a removal can split the element, which is one solid, so its largest piece is what remains of it
+                geometry = max(Brep.from_boolean_difference(geometry, local_volume), key=lambda piece: piece.volume)
+            except Exception as ex:
+                raise FeatureApplicationError(volume, geometry.transformed(element.modeltransformation), "Failed to subtract the {} volume: {}".format(self.PROCESSING_NAME, ex))
+
+        for subprocessing in self.subprocessings or []:
+            geometry = subprocessing.apply(geometry, element)
+        return geometry
 
 
 class BTLxProcessingParams(object):
@@ -982,11 +1206,12 @@ class BTLxProcessingParams(object):
     @property
     def header_attributes(self):
         result = OrderedDict()
-        result["Name"] = self._instance.PROCESSING_NAME
+        result["Name"] = self._instance.name or self._instance.PROCESSING_NAME
         result["Process"] = "yes"
         result["Priority"] = str(self._instance.priority)
         result["ProcessID"] = str(self._instance.process_id)
-        result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
+        if self._instance.HAS_REFERENCE_PLANE:
+            result["ReferencePlaneID"] = str(self._instance.ref_side_index + 1)
 
         # Add optional header attributes if set
         if self._instance.tool_id is not None:
@@ -1016,7 +1241,9 @@ class BTLxProcessingParams(object):
         result = OrderedDict()
         for btlx_name, attr_spec in self.attribute_map.items():
             value = getattr(self._instance, attr_spec.python_name)
-            result[btlx_name] = self._format_value(value)
+            if value is None:  # optional in the schema, and without a default value
+                continue
+            result[btlx_name] = str(int(value)) if attr_spec.type is int else self._format_value(value)
         return result
 
     @staticmethod
@@ -1036,6 +1263,8 @@ class BTLxProcessingParams(object):
         # Check if the value is a registered complex type (e.g., Contour, DualContour)
         if type(value).__name__ in BTLxWriter.SERIALIZERS:
             return value  # Pass through unchanged for complex serialization
+        elif isinstance(value, list):
+            return [BTLxProcessingParams._format_value(item) for item in value]
         elif isinstance(value, bool):
             return "yes" if value else "no"
         elif isinstance(value, (int, float)):
@@ -1259,6 +1488,94 @@ class AlignmentType(object):
     CENTER = "center"
 
 
+def _inclined_bottom_polyline(polyline, depth, inclinations):
+    """Returns the outline of a contour at its depth, with the wall of each segment tilted by its inclination.
+
+    The wall of a segment is the vertical plane through it, rotated about the segment by its inclination. Each
+    corner of the outline at the depth is where the walls of the two segments meeting there cross, which also holds
+    for nearly collinear neighbours, such as the segments of a tessellated curve.
+
+    Where walls lean towards the inside of a convex corner, a segment shorter than the distance the walls move would
+    turn over at the depth. Such a segment shrinks to a point instead, where the walls of its remaining neighbours
+    cross, as an offset curve does. Segments are removed one at a time, the shortest first, as a turned over neighbour
+    can make a longer segment look turned over too. The result then holds a repeated point for each removed segment.
+
+    Parameters
+    ----------
+    polyline : :class:`compas.geometry.Polyline`
+        The contour, in the XY plane of the reference side.
+    depth : float
+        The depth of the contour, along -Z.
+    inclinations : list[float]
+        The inclination of each segment, in degrees.
+
+    Returns
+    -------
+    :class:`compas.geometry.Polyline`
+        The outline at the depth, with as many points as `polyline`.
+
+    Raises
+    ------
+    ValueError
+        If the walls of a closed contour meet before the depth, so that it has no outline there.
+
+    """
+    lines = polyline.lines
+    offsets = []  # per segment, from its points down its wall to the depth
+    for line, inclination in zip(lines, inclinations):
+        wall = Plane.from_points([line.start, line.end, line.start + [0, 0, -1]])
+        wall.rotate(math.radians(inclination), line.direction, line.start)
+        down = wall.normal.cross(line.direction)
+        if down.z > 0:
+            down = -down
+        offsets.append(down * (depth / -down.z))
+
+    def at_depth(point, segment_before, segment_after):
+        segments = [s for s in (segment_before, segment_after) if s is not None]
+        if len(segments) == 1:
+            return point + offsets[segments[0]]
+        a, b = segments
+        start_a, start_b = lines[a].start + offsets[a], lines[b].start + offsets[b]
+        dir_a, dir_b = lines[a].direction, lines[b].direction
+        cross = dir_a.x * dir_b.y - dir_a.y * dir_b.x
+        if abs(cross) < 1e-9:  # in line: both walls reach the same point
+            return Point(*((point + offsets[a] + point + offsets[b]) * 0.5))
+        delta = start_b - start_a
+        t = (delta.x * dir_b.y - delta.y * dir_b.x) / cross
+        return start_a + dir_a * t
+
+    points = list(polyline.points)
+    count = len(lines)
+    closed = polyline.is_closed
+    vanished = set()
+
+    def remaining(segment, step):
+        """The first segment from `segment` on in the direction `step` which has not vanished, or None."""
+        for _ in range(count):
+            if not closed and not 0 <= segment < count:
+                return None
+            segment %= count
+            if segment not in vanished:
+                return segment
+            segment += step
+        return None
+
+    while True:
+        # a point lies between the segment before it and the one after it
+        result = [Point(*at_depth(point, remaining(index - 1, -1), remaining(index, 1))) for index, point in enumerate(points)]
+        if closed:
+            result[-1] = result[0]
+        turned = [k for k in range(count) if k not in vanished and (result[k + 1] - result[k]).dot(lines[k].direction) < -1e-9]
+        if not turned:
+            return Polyline(result)
+        if closed and count - len(vanished) <= 3:
+            # what is left would have no area: the walls meet before the depth
+            raise ValueError("The inclined walls of the contour meet before its depth of {}.".format(depth))
+        if len(vanished) + 2 >= count:
+            return Polyline(result)
+        vanished.add(min(turned, key=lambda k: lines[k].length))
+
+
 class Contour(Data):
     """Represens the generic contour for specific free contour processings.
 
@@ -1333,10 +1650,7 @@ class Contour(Data):
                 inclinations = [self.inclination[0] for _ in range(len(pline_a) - 1)]
             else:
                 inclinations = [i for i in self.inclination]
-            for i, (seg, inclination) in enumerate(zip(pline_a.lines, inclinations)):
-                plane = Plane.from_points([seg.start, seg.end, seg.start + [0, 0, -1]])
-                plane.rotate(math.radians(inclination), seg.direction, seg.start)
-                move_polyline_segment_to_plane(pline_b, i, plane)
+            pline_b = _inclined_bottom_polyline(pline_a, self.depth, inclinations)
         pline_a.translate([0, 0, 0.001])
         pline_b.translate([0, 0, -0.001])
 
@@ -1380,10 +1694,8 @@ class DualContour(Data):
             The scaling factor.
 
         """
-        self.principal_contour.scaled(factor)
-        self.associated_contour.scaled(factor)
-        if self.depth_bounded is not None:
-            self.depth_bounded *= factor
+        self.principal_contour.scale(factor)
+        self.associated_contour.scale(factor)
 
     def scaled(self, factor):
         """Returns a new instance of the dual contour with the parameters scaled by a given factor.
@@ -1405,13 +1717,516 @@ class DualContour(Data):
         return new_instance
 
     def to_brep(self):
-        pline_a = self.principal_contour.translated([0, 0, 0.001])
-        pline_b = self.associated_contour.translated([0, 0, -0.001])
+        """Convert the dual contour to a COMPAS Brep object.
 
-        return brep_from_outlines(pline_a, pline_b)
+        The contours are moved a little apart, so that the solid reaches past the faces they lie on. Each point is moved
+        along the line to its counterpart on the other contour, so that the sides stay planar where the contours are not
+        parallel, as when the associated contour lies on a tilted plane.
+
+        Returns
+        -------
+        :class:`~compas.geometry.Brep`
+            The brep representation of the dual contour.
+
+        """
+        principal, associated = self.principal_contour.points, self.associated_contour.points
+        normals = [Polygon(points[:-1]).normal for points in (principal, associated)]
+        pline_a, pline_b = [], []
+        for a, b in zip(principal, associated):
+            along = Vector.from_start_end(b, a)  # from the associated contour to the principal one
+            moved = []
+            for point, normal, sign in ((a, normals[0], 1.0), (b, normals[1], -1.0)):
+                reach = abs(along.dot(normal))
+                if reach < 1e-9:  # the line lies in the contour's plane: move square to it
+                    moved.append(point + normal * (0.001 * sign if normal.z >= 0 else -0.001 * sign))
+                else:
+                    moved.append(point + along * (0.001 * sign / reach))
+            pline_a.append(moved[0])
+            pline_b.append(moved[1])
+        return brep_from_outlines(Polyline(pline_a), Polyline(pline_b))
 
 
 BTLxWriter.register_type_serializer(DualContour.__name__, dual_contour_to_xml)
+
+
+# BTLx stores the knot vector in the "reduced" form also used by Rhino/OpenNURBS: the first and the last
+# knot of the standard vector are omitted, so that ``len(knots) == count + degree - 1``. That is what the
+# worked example in the BTLx 2.3.0 specification shows (10 control points, degree 3, 12 knots). The
+# annotation in the official XSD instead claims ``count + degree``, which matches no established
+# convention and is taken to be a mistake in the documentation.
+
+
+def knotvector_to_btlx(knotvector: list[float]) -> list[float]:
+    """Converts a standard knot vector to the reduced form used by BTLx.
+
+    Parameters
+    ----------
+    knotvector
+        The full knot vector, of length ``count + degree + 1``.
+
+    Returns
+    -------
+    list[float]
+        The knot vector without its first and last value, of length ``count + degree - 1``.
+
+    """
+    if len(knotvector) < 3:
+        raise ValueError("A knot vector must have at least three values, got: {}".format(len(knotvector)))
+    return list(knotvector[1:-1])
+
+
+def knotvector_from_btlx(knots: list[float]) -> list[float]:
+    """Converts a BTLx knot vector to the standard form.
+
+    Parameters
+    ----------
+    knots
+        The knot vector as found in a BTLx file, of length ``count + degree - 1``.
+
+    Returns
+    -------
+    list[float]
+        The full knot vector, of length ``count + degree + 1``.
+
+    """
+    knots = list(knots)
+    if not knots:
+        raise ValueError("A BTLx knot vector must have at least one value.")
+    return [knots[0]] + knots + [knots[-1]]
+
+
+def nurbs_curve_from_btlx(points: list[Point], weights: list[float], knots: list[float], degree: int) -> NurbsCurve:
+    """Creates a NURBS curve from the parameters as they appear in a BTLx ``NURBS`` element.
+
+    Parameters
+    ----------
+    points
+        The control points.
+    weights
+        The weight of each control point.
+    knots
+        The knot vector in BTLx form, see :func:`knotvector_from_btlx`.
+    degree
+        The degree of the curve.
+
+    Returns
+    -------
+    NurbsCurve
+        The resulting curve.
+
+    """
+    unique_knots, multiplicities = _compress_knotvector(knotvector_from_btlx(knots))
+    return NurbsCurve.from_parameters(points, weights, unique_knots, multiplicities, degree)
+
+
+def _compress_knotvector(knotvector: list[float]) -> tuple[list[float], list[int]]:
+    unique_knots = []
+    multiplicities = []
+    for knot in knotvector:
+        if unique_knots and TOL.is_close(knot, unique_knots[-1]):
+            multiplicities[-1] += 1
+        else:
+            unique_knots.append(knot)
+            multiplicities.append(1)
+    return unique_knots, multiplicities
+
+
+def _insert_knot(homogeneous_points: list[list[float]], knotvector: list[float], degree: int, u: float) -> tuple[list[list[float]], list[float]]:
+    # Boehm's algorithm, on control points in homogeneous form ``[w * x, w * y, w * z, w]``
+    span = None
+    for index in range(len(knotvector) - 1):
+        if knotvector[index] <= u < knotvector[index + 1]:
+            span = index
+            break
+    if span is None:
+        raise ValueError("Knot {} is outside of the knot vector.".format(u))
+
+    new_points = []
+    for index in range(len(homogeneous_points) + 1):
+        if index <= span - degree:
+            new_points.append(list(homogeneous_points[index]))
+        elif index <= span:
+            span_length = knotvector[index + degree] - knotvector[index]
+            alpha = 0.0 if span_length == 0 else (u - knotvector[index]) / span_length
+            previous = homogeneous_points[index - 1]
+            current = homogeneous_points[index]
+            new_points.append([alpha * c + (1.0 - alpha) * p for c, p in zip(current, previous)])
+        else:
+            new_points.append(list(homogeneous_points[index - 1]))
+
+    return new_points, knotvector[: span + 1] + [u] + knotvector[span + 1 :]
+
+
+def _curve_from_homogeneous(homogeneous_points: list[list[float]], knotvector: list[float], degree: int) -> NurbsCurve:
+    points = [Point(point[0] / point[3], point[1] / point[3], point[2] / point[3]) for point in homogeneous_points]
+    weights = [point[3] for point in homogeneous_points]
+    unique_knots, multiplicities = _compress_knotvector(knotvector)
+    return NurbsCurve.from_parameters(points, weights, unique_knots, multiplicities, degree)
+
+
+def split_nurbs_curve(curve: NurbsCurve, u: Optional[float] = None) -> tuple[NurbsCurve, NurbsCurve]:
+    """Splits a NURBS curve in two at the parameter `u`.
+
+    The knot `u` is inserted until its multiplicity equals the degree of the curve, at which point the
+    curve passes through one of its control points and can be divided there. The two halves together
+    describe exactly the same geometry as `curve`.
+
+    Parameters
+    ----------
+    curve
+        The curve to split.
+    u
+        The parameter to split at. Defaults to the middle of the curve's domain.
+
+    Returns
+    -------
+    tuple[NurbsCurve, NurbsCurve]
+        The two halves of the curve.
+
+    """
+    degree = curve.degree
+    knotvector = list(curve.knotvector)
+    domain_start, domain_end = curve.domain
+    if u is None:
+        u = 0.5 * (domain_start + domain_end)
+    if not domain_start < u < domain_end:
+        raise ValueError("Cannot split at {}, which is not inside the curve's domain {}.".format(u, curve.domain))
+
+    homogeneous_points = [[point[0] * weight, point[1] * weight, point[2] * weight, weight] for point, weight in zip(curve.points, curve.weights)]
+
+    multiplicity = sum(1 for knot in knotvector if TOL.is_close(knot, u))
+    for _ in range(degree - multiplicity):
+        homogeneous_points, knotvector = _insert_knot(homogeneous_points, knotvector, degree, u)
+
+    # with u at multiplicity `degree` the curve interpolates the control point just before the knot run
+    first = next(index for index, knot in enumerate(knotvector) if TOL.is_close(knot, u))
+    left = _curve_from_homogeneous(homogeneous_points[:first], knotvector[:first] + [u] * (degree + 1), degree)
+    right = _curve_from_homogeneous(homogeneous_points[first - 1 :], [u] * (degree + 1) + knotvector[first + degree :], degree)
+    return left, right
+
+
+class NurbsContour(Data):
+    """Represents a contour which is composed of NURBS curves and/or straight lines.
+
+    In BTLx a NURBS curve is not a processing of its own. It is one of the segment types a contour can be
+    made of, next to ``Line`` and ``Arc`` (see ``NURBSCurveType`` and ``FreeContourType`` in BTLx 2.3.0).
+    This class is therefore the NURBS counterpart of :class:`~compas_timber.fabrication.Contour` and is
+    meant to be handed to a :class:`~compas_timber.fabrication.FreeContour` processing. It serializes to the
+    same ``Contour`` element, but with ``NURBS`` children instead of, or next to, ``Line`` children.
+
+    As required by the specification, consecutive segments must be connected, and each NURBS segment must be
+    clamped, i.e. it must start at its first control point and end at its last one.
+
+    Not every consumer implements NURBS segments. :meth:`to_contour` produces an equivalent contour of
+    straight segments for those, which ``BTLxWriter(tessellate=True)`` applies on the way out.
+
+    Parameters
+    ----------
+    segments : list[:class:`compas_brep.curves.NurbsCurve` or :class:`compas.geometry.Line`]
+        The segments of the contour, in order.
+    depth : float
+        The depth of the contour.
+    depth_bounded : bool, optional
+        If True, the depth is bounded.
+    inclination : list[float], optional
+        Either a single value which applies to all segments, or one value per segment. Defaults to ``[0]``.
+    tessellation_count : int, optional
+        The number of straight sub-segments each NURBS segment is approximated with when generating the
+        geometry of the contour. This affects only the resulting geometry, not the BTLx output.
+
+    Attributes
+    ----------
+    start_point : :class:`compas.geometry.Point`
+        The start point of the contour, i.e. the start of its first segment.
+    is_closed : bool
+        True if the last segment of the contour ends where its first segment starts.
+
+    """
+
+    def __init__(
+        self,
+        segments: list[Union[NurbsCurve, Line]],
+        depth: float,
+        depth_bounded: bool = True,
+        inclination: Optional[list[float]] = None,
+        tessellation_count: int = 64,
+    ):
+        super(NurbsContour, self).__init__()
+        self.segments = segments
+        self.depth = depth
+        self.depth_bounded = depth_bounded
+        self.inclination = inclination or [0]
+        self.tessellation_count = tessellation_count
+
+    @property
+    def __data__(self):
+        return {
+            "segments": self.segments,
+            "depth": self.depth,
+            "depth_bounded": self.depth_bounded,
+            "inclination": self.inclination,
+            "tessellation_count": self.tessellation_count,
+        }
+
+    @property
+    def segments(self) -> list[Union[NurbsCurve, Line]]:
+        return self._segments
+
+    @segments.setter
+    def segments(self, value: list[Union[NurbsCurve, Line]]):
+        segments = []
+        for segment in value:
+            if not isinstance(segment, (NurbsCurve, Line)):
+                raise ValueError("Contour segments must be NurbsCurve or Line, got: {}".format(type(segment)))
+
+            if isinstance(segment, Line):
+                if TOL.is_allclose(segment.start, segment.end, atol=1e-6):
+                    raise ValueError("A contour segment cannot start where it ends, its length would be zero.")
+                segments.append(segment)
+                continue
+
+            self._verify_clamped(segment)
+            if TOL.is_allclose(segment.points[0], segment.points[-1], atol=1e-6):
+                # BTLx has no segment which starts where it ends; the specification spells this out for
+                # circles ("A circle must be defined with 2 arcs a 180 degrees")
+                segments.extend(split_nurbs_curve(segment))
+            else:
+                segments.append(segment)
+
+        if not segments:
+            raise ValueError("A NurbsContour must have at least one segment.")
+        for index, (segment, next_segment) in enumerate(zip(segments[:-1], segments[1:])):
+            end = self._segment_end_point(segment)
+            start = self._segment_start_point(next_segment)
+            if not TOL.is_allclose(end, start, atol=1e-6):
+                raise ValueError("Segment {} ends at {} but segment {} starts at {}. Segments must be connected.".format(index, end, index + 1, start))
+        self._segments = segments
+
+    @property
+    def start_point(self) -> Point:
+        return self._segment_start_point(self.segments[0])
+
+    @property
+    def is_closed(self) -> bool:
+        return TOL.is_allclose(self._segment_end_point(self.segments[-1]), self.start_point, atol=1e-6)
+
+    @staticmethod
+    def _verify_clamped(curve: NurbsCurve) -> None:
+        # BTLx identifies the ends of a NURBS segment with its first and last control point, so an
+        # unclamped curve cannot be attached to its neighbours in a way the specification defines
+        start, end = curve.domain
+        if not TOL.is_allclose(curve.point_at(start), curve.points[0], atol=1e-6) or not TOL.is_allclose(curve.point_at(end), curve.points[-1], atol=1e-6):
+            raise ValueError("BTLx can only represent clamped NURBS curves, i.e. curves which start at their first and end at their last control point.")
+
+    @staticmethod
+    def _segment_start_point(segment: Union[NurbsCurve, Line]) -> Point:
+        return Point(*segment.start) if isinstance(segment, Line) else Point(*segment.points[0])
+
+    @staticmethod
+    def _segment_end_point(segment: Union[NurbsCurve, Line]) -> Point:
+        return Point(*segment.end) if isinstance(segment, Line) else Point(*segment.points[-1])
+
+    def _segment_to_points(self, segment: Union[NurbsCurve, Line]) -> list[Point]:
+        if isinstance(segment, Line):
+            return [Point(*segment.start), Point(*segment.end)]
+        return segment.to_polyline(self.tessellation_count).points
+
+    def _inclination_per_subsegment(self) -> list[float]:
+        # one value per straight sub-segment of to_polyline(); a single, global inclination is passed
+        # through unchanged, as Contour expresses it the same way
+        if len(self.inclination) == 1:
+            return list(self.inclination)
+        if len(self.inclination) != len(self.segments):
+            raise ValueError("Expected either one inclination value or one per segment ({}), got: {}".format(len(self.segments), len(self.inclination)))
+        expanded = []
+        for segment, inclination in zip(self.segments, self.inclination):
+            expanded.extend([inclination] * (len(self._segment_to_points(segment)) - 1))
+        return expanded
+
+    def to_polyline(self) -> Polyline:
+        """Approximates the contour with a polyline.
+
+        Returns
+        -------
+        :class:`compas.geometry.Polyline`
+            The polyline which approximates this contour. NURBS segments are tessellated with
+            ``tessellation_count`` straight sub-segments each.
+
+        """
+        points = []
+        for segment in self.segments:
+            segment_points = self._segment_to_points(segment)
+            points.extend(segment_points[1:] if points else segment_points)
+        return Polyline(points)
+
+    def to_contour(self) -> Contour:
+        """Converts this contour to an equivalent polyline based :class:`Contour`.
+
+        The NURBS segments are tessellated into straight segments, so the result contains no NURBS at all
+        and is written as a contour of ``Line`` elements. How closely it follows the curve is governed by
+        ``tessellation_count``.
+
+        Use this when the consumer does not support NURBS contour segments; ``BTLxWriter(tessellate=True)``
+        calls it for every NURBS contour it writes. Lignocam's BtlViewer, for one, parses them but never
+        assigns the segment an end point, so the contour collapses onto its start point instead of failing
+        outright.
+
+        Returns
+        -------
+        :class:`~compas_timber.fabrication.Contour`
+            The tessellated contour.
+
+        """
+        return Contour(self.to_polyline(), self.depth, depth_bounded=self.depth_bounded, inclination=self._inclination_per_subsegment())
+
+    def to_brep(self):
+        """Convert the contour to a COMPAS Brep object.
+
+        The NURBS segments are kept exact: the contour bounds a planar face, which is extruded straight down by the
+        depth. Walls inclined by `inclination`, and backends which can't make a face from curves, fall back on the
+        solid of the tessellated polyline, as :meth:`to_contour` gives it. Like that of a :class:`Contour`, the solid
+        reaches a little above and below the contour, so that it cuts through the faces it ends at.
+
+        Returns
+        -------
+        :class:`~compas.geometry.Brep`
+            The brep representation of the contour.
+
+        """
+        if all(TOL.is_zero(angle) for angle in self.inclination):
+            try:
+                return self._extruded()
+            except (NotImplementedError, TypeError, ValueError, RuntimeError, AttributeError, PluginNotInstalledError, BrepError):
+                pass  # e.g. a backend which makes faces from polylines only, or a curve crossing itself
+        return self.to_contour().to_brep()
+
+    def _extruded(self):
+        curves = [segment if isinstance(segment, NurbsCurve) else NurbsCurve.from_line(segment) for segment in self.segments]
+        face = Brep.from_curves(curves)
+        face.translate([0, 0, 0.001])
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", message="cap_ends parameter is not implemented")
+            solid = Brep.from_extrusion(face.faces[0], Vector(0, 0, -self.depth - 0.002))
+        if not solid.is_solid:
+            raise ValueError("The contour doesn't bound one face.")
+        if TOL.is_negative(solid.volume):
+            solid.flip()
+        return solid
+
+    def scale(self, factor: float) -> None:
+        """Scale the contour by a given factor.
+
+        Parameters
+        ----------
+        factor
+            The scaling factor.
+
+        """
+        for segment in self.segments:
+            segment.scale(factor)
+        if self.depth is not None:
+            self.depth *= factor
+
+    def scaled(self, factor: float) -> "NurbsContour":
+        """Returns a new instance of the contour with the parameters scaled by a given factor.
+
+        Parameters
+        ----------
+        factor
+            The scaling factor.
+
+        Returns
+        -------
+        NurbsContour
+            A new instance of the contour with the parameters scaled by the given factor.
+
+        """
+        new_instance = self.copy()
+        new_instance.scale(factor)
+        return new_instance
+
+
+def _set_point_attributes(element: ET.Element, point: Point, weight: Optional[float] = None) -> None:
+    element.set("X", "{:.{prec}f}".format(point[0], prec=BTLxWriter.POINT_PRECISION))
+    element.set("Y", "{:.{prec}f}".format(point[1], prec=BTLxWriter.POINT_PRECISION))
+    element.set("Z", "{:.{prec}f}".format(point[2], prec=BTLxWriter.POINT_PRECISION))
+    if weight is not None:
+        element.set("W", "{:.{prec}f}".format(weight, prec=BTLxWriter.NURBS_PARAM_PRECISION))
+
+
+def nurbs_contour_to_xml(contour: NurbsContour) -> ET.Element:
+    """Converts a NurbsContour to an XML element.
+
+    The result is a ``Contour`` element, same as for :class:`~compas_timber.fabrication.Contour`, whose
+    children are ``NURBS`` and ``Line`` elements.
+
+    Parameters
+    ----------
+    contour
+        The contour to be converted.
+
+    Returns
+    -------
+    :class:`~xml.etree.ElementTree.Element`
+        The element which represents the contour.
+
+    """
+    root = ET.Element("Contour")
+    if contour.depth:
+        root.set("Depth", "{:.{prec}f}".format(contour.depth, prec=BTLxWriter.POINT_PRECISION))
+    if contour.depth_bounded:
+        root.set("DepthBounded", "yes")
+
+    _set_point_attributes(ET.SubElement(root, "StartPoint"), contour.start_point)
+
+    single_inclination = len(contour.inclination) == 1
+    if single_inclination:
+        root.set("Inclination", "{:.{prec}f}".format(contour.inclination[0], prec=BTLxWriter.ANGLE_PRECISION))
+    elif len(contour.inclination) != len(contour.segments):
+        raise ValueError("Expected either one inclination value or one per segment ({}), got: {}".format(len(contour.segments), len(contour.inclination)))
+
+    for index, segment in enumerate(contour.segments):
+        attributes = {}
+        if not single_inclination:
+            attributes["Inclination"] = "{:.{prec}f}".format(contour.inclination[index], prec=BTLxWriter.ANGLE_PRECISION)
+
+        if isinstance(segment, Line):
+            line = ET.SubElement(root, "Line", attributes)
+            _set_point_attributes(ET.SubElement(line, "EndPoint"), segment.end)
+        else:
+            attributes["Degree"] = str(segment.degree)
+            attributes["Count"] = str(len(segment.points))
+            nurbs = ET.SubElement(root, "NURBS", attributes)
+            control_points = ET.SubElement(nurbs, "ControlPoints")
+            for point, weight in zip(segment.points, segment.weights):
+                _set_point_attributes(ET.SubElement(control_points, "ControlPoint"), point, weight=weight)
+            knots = ET.SubElement(nurbs, "Knots")
+            knots.text = " ".join("{:.{prec}f}".format(knot, prec=BTLxWriter.NURBS_PARAM_PRECISION) for knot in knotvector_to_btlx(segment.knotvector))
+
+    return root
+
+
+def nurbs_contour_to_tessellated_xml(contour: NurbsContour) -> ET.Element:
+    """Converts a NurbsContour to a ``Contour`` element made only of straight ``Line`` segments.
+
+    This is what :class:`BTLxWriter` writes for a NurbsContour when it was constructed with
+    ``tessellate=True``. See :meth:`NurbsContour.to_contour`.
+
+    Parameters
+    ----------
+    contour
+        The contour to be converted.
+
+    Returns
+    -------
+    :class:`~xml.etree.ElementTree.Element`
+        The element which represents the contour, with no ``NURBS`` children.
+
+    """
+    return contour_to_xml(contour.to_contour())
+
+
+BTLxWriter.register_type_serializer(NurbsContour.__name__, nurbs_contour_to_xml, tessellated=nurbs_contour_to_tessellated_xml)
 
 
 class BTLxFromGeometryDefinition(Data):
