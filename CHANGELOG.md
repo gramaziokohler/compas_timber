@@ -39,7 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fixed `BTLxProcessing.__data__` and the protobuf processing messages not saving `is_joinery`: a user's own feature was read back as joinery and lost on the next save.
 
 ### Removed
-* Removed the `rtree` dependency and the `find_neighboring_elements` pluggable with its `rtree` and Rhino plugins. `compas_timber.connections.find_neighboring_elements` is now a numpy sweep-and-prune over the elements' bounding boxes, with the same results, and faster than both plugins. `compas_timber.rhino.find_neighboring_elements` is kept as an alias.
+* Removed the `rtree` dependency. `find_neighboring_elements` no longer needs `rtree` or Rhino and is faster.
 
 
 ## [3.0.2] 2026-11-18
