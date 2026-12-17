@@ -1,6 +1,7 @@
 import itertools
 import math
 
+import numpy as np
 from compas.data import Data
 from compas.geometry import Line
 from compas.geometry import Point
@@ -12,7 +13,6 @@ from compas.geometry import dot_vectors
 from compas.geometry import intersection_plane_plane
 from compas.geometry import intersection_segment_polyline
 from compas.geometry import is_parallel_line_line
-from compas.plugins import pluggable
 from compas.tolerance import TOL
 
 from compas_timber.utils import distance_segment_segment_points
@@ -20,12 +20,11 @@ from compas_timber.utils import get_segment_overlap
 from compas_timber.utils import is_point_in_polyline
 
 
-@pluggable(category="solvers")
 def find_neighboring_elements(elements, inflate_by=0.0):
-    """Finds neighboring pairs of beams in the given list of beams, using R-tree search.
+    """Finds neighboring pairs of elements, i.e. pairs whose axis-aligned bounding boxes overlap.
 
-    The inputs to the R-tree algorithm are the axis-aligned bounding boxes of the beams (beam.aabb), enlarged by the `inflate_by` amount.
-    The returned elements are sets containing pairs of Beam objects.
+    The bounding boxes (``element.compute_aabb(inflate_by)``) are searched with a sweep-and-prune along the axis with the fewest candidates.
+    The returned elements are sets containing pairs of elements, so that (beam_a, beam_b) == (beam_b, beam_a).
 
     Parameters
     ----------
@@ -38,13 +37,31 @@ def find_neighboring_elements(elements, inflate_by=0.0):
     -------
     list(set(:class:`~compas_timber.elements.Beam`, :class:`~compas_timber.elements.Beam`))
 
-    Notes
-    -----
-    This is a `pluggable`. In order to use this function, a compatible `plugin` has to be available.
-    For example, in Rhino, the function :func:`~compas_timber.rhino.find_neighboring_elements` will be used.
-
     """
-    raise NotImplementedError
+    boxes = []
+    for element in elements:
+        aabb = element.compute_aabb(inflate_by)
+        boxes.append((aabb.xmin, aabb.ymin, aabb.zmin, aabb.xmax, aabb.ymax, aabb.zmax))
+    boxes = np.array(boxes, dtype=float).reshape(-1, 6)
+
+    # sweep along the axis with the fewest candidates, e.g. not along a set of parallel joists.
+    # sorted by min on that axis, for i < j boxes overlap on it iff min[j] <= max[i], so candidates of i are a contiguous slice
+    sweeps = []
+    for axis in range(3):
+        order = np.argsort(boxes[:, axis], kind="stable")
+        ends = np.searchsorted(boxes[order, axis], boxes[order, axis + 3], side="right")
+        sweeps.append(((ends - np.arange(len(ends))).sum(), axis, order, ends))
+    _, axis, order, ends = min(sweeps, key=lambda sweep: sweep[0])
+    other = [(axis + 1) % 3, (axis + 2) % 3]
+    boxes = boxes[order][:, other + [k + 3 for k in other]]  # min_a, min_b, max_a, max_b of the two other axes
+
+    neighbors = []
+    for i, box in enumerate(boxes):
+        candidates = boxes[i + 1 : ends[i]]
+        overlap = (candidates[:, 0] <= box[2]) & (candidates[:, 2] >= box[0]) & (candidates[:, 1] <= box[3]) & (candidates[:, 3] >= box[1])
+        for j in np.flatnonzero(overlap) + i + 1:
+            neighbors.append({elements[order[i]], elements[order[j]]})
+    return neighbors
 
 
 class JointTopology(object):

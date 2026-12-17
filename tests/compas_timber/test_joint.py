@@ -254,6 +254,17 @@ if not compas.IPY:
         for pair in key_sets:
             assert pair in expected_result
 
+    @pytest.mark.parametrize("along, across", [(Vector(1, 0, 0), Vector(0, 1, 0)), (Vector(0, 1, 0), Vector(1, 0, 0))])
+    def test_find_neighbors_parallel_joists(along, across):
+        # parallel joists overlap along their length, so the search has to sweep across them; one beam crosses them all
+        joists = [Beam.from_endpoints(Point(0, 0, 0) + across * i, Point(0, 0, 0) + across * i + along * 4.0, 0.06, 0.2) for i in range(10)]
+        cross = Beam.from_endpoints(Point(0, 0, 0) + along * 2.0, Point(0, 0, 0) + along * 2.0 + across * 9.0, 0.06, 0.2)
+
+        result = find_neighboring_elements(joists + [cross], inflate_by=0.01)
+
+        assert len(result) == len(joists)
+        assert {frozenset(pair) for pair in result} == {frozenset((joist, cross)) for joist in joists}
+
 
 def test_joint_location_explicitly_set():
     """Location returns the explicitly set value without computing from elements."""
