@@ -23,7 +23,7 @@ from compas_timber.utils import is_point_in_polyline
 def find_neighboring_elements(elements, inflate_by=0.0):
     """Finds neighboring pairs of elements, i.e. pairs whose axis-aligned bounding boxes overlap.
 
-    The bounding boxes (``element.compute_aabb(inflate_by)``) are searched with a sweep-and-prune along the x-axis.
+    The bounding boxes (``element.compute_aabb(inflate_by)``) are searched with a sweep-and-prune along the axis with the fewest candidates.
     The returned elements are sets containing pairs of elements, so that (beam_a, beam_b) == (beam_b, beam_a).
 
     Parameters
@@ -44,15 +44,21 @@ def find_neighboring_elements(elements, inflate_by=0.0):
         boxes.append((aabb.xmin, aabb.ymin, aabb.zmin, aabb.xmax, aabb.ymax, aabb.zmax))
     boxes = np.array(boxes, dtype=float).reshape(-1, 6)
 
-    # sort by xmin: for i < j, boxes overlap in x iff xmin[j] <= xmax[i], so candidates of i are a contiguous slice
-    order = np.argsort(boxes[:, 0], kind="stable")
-    boxes = boxes[order]
-    ends = np.searchsorted(boxes[:, 0], boxes[:, 3], side="right")
+    # sweep along the axis with the fewest candidates, e.g. not along a set of parallel joists.
+    # sorted by min on that axis, for i < j boxes overlap on it iff min[j] <= max[i], so candidates of i are a contiguous slice
+    sweeps = []
+    for axis in range(3):
+        order = np.argsort(boxes[:, axis], kind="stable")
+        ends = np.searchsorted(boxes[order, axis], boxes[order, axis + 3], side="right")
+        sweeps.append(((ends - np.arange(len(ends))).sum(), axis, order, ends))
+    _, axis, order, ends = min(sweeps, key=lambda sweep: sweep[0])
+    other = [(axis + 1) % 3, (axis + 2) % 3]
+    boxes = boxes[order][:, other + [k + 3 for k in other]]  # min_a, min_b, max_a, max_b of the two other axes
 
     neighbors = []
     for i, box in enumerate(boxes):
         candidates = boxes[i + 1 : ends[i]]
-        overlap = (candidates[:, 1] <= box[4]) & (candidates[:, 4] >= box[1]) & (candidates[:, 2] <= box[5]) & (candidates[:, 5] >= box[2])
+        overlap = (candidates[:, 0] <= box[2]) & (candidates[:, 2] >= box[0]) & (candidates[:, 1] <= box[3]) & (candidates[:, 3] >= box[1])
         for j in np.flatnonzero(overlap) + i + 1:
             neighbors.append({elements[order[i]], elements[order[j]]})
     return neighbors
