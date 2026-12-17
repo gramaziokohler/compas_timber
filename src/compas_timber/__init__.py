@@ -31,9 +31,7 @@ except Exception:
 
 
 __all_plugins__ = [
-    "compas_timber.rhino",
     "compas_timber.rhino.install",
-    "compas_timber.utils.r_tree",
 ]
 
 
