@@ -1,0 +1,62 @@
+; Four milling tools, as an example, in the format HOPS exports its tools in. The recipes go by these IDs. Sizes [mm],
+; speeds [1/min] and feeds [mm/min] are those of one machine: before milling, put your own machine's .too file in the
+; exchange folder; it is then taken instead.
+
+[ToolsCount]
+Tools=4
+
+[ToolData0]
+Name=V cutter
+Comment=opens to 41.5 mm
+ToolType=0
+
+[ToolData0CuttingEdge0]
+ID=301
+Length=229
+UseableLength=35
+Radius=0.5
+CollRadius=20.75
+RotSpeed=17500
+Feedrate=6000
+
+[ToolData1]
+Name=Ball nose 16
+Comment=ball nose
+ToolType=0
+
+[ToolData1CuttingEdge0]
+ID=390
+Length=168
+UseableLength=70
+Radius=8
+CollRadius=8
+RotSpeed=18000
+Feedrate=6000
+
+[ToolData2]
+Name=Flat 20
+Comment=roughing
+ToolType=0
+
+[ToolData2CuttingEdge0]
+ID=403
+Length=181
+UseableLength=95
+Radius=10
+CollRadius=10
+RotSpeed=18000
+Feedrate=6000
+
+[ToolData3]
+Name=Dovetail 60
+Comment=dovetail, flanks 15 degrees
+ToolType=0
+
+[ToolData3CuttingEdge0]
+ID=502
+Length=170
+UseableLength=51
+Radius=30
+CollRadius=30
+RotSpeed=10000
+Feedrate=2000

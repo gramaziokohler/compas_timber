@@ -33,6 +33,18 @@ message PointList {
   repeated double coordinates = 1;
 }
 
+// A list of points in a plane as a flat coordinate array, 2 doubles (x, y) per
+// point. In a message for the same reasons as `PointList`.
+message PlanarPointList {
+  repeated double coordinates = 1;
+}
+
+// A list of numbers which may also be None, which a bare `repeated double` cannot
+// tell from an empty one.
+message NumberList {
+  repeated double values = 1;
+}
+
 // compas_model Feature and its subclasses. All four are empty marker classes
 // (__data__ == {}), so guid and name are the whole payload; they get a message
 // each so the oneof arm identifies the class.

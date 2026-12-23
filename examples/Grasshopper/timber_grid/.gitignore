@@ -1,0 +1,4 @@
+# what the components, the joint explorer and the toolpath planner write
+exchange/
+# the copy of compas_brep for Rhino, see workflow/gh/ct_setup.py
+workflow/packages/

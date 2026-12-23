@@ -184,10 +184,29 @@ def _pointlist_from_pb(msg):
     return [Point(*flat[i : i + 3]) for i in range(0, len(flat), 3)]
 
 
+def _planar_pointlist_to_pb(points):
+    return common_pb2.PlanarPointList(coordinates=[coordinate for point in points for coordinate in (point[0], point[1])])
+
+
+def _planar_pointlist_from_pb(msg):
+    flat = list(msg.coordinates)
+    return [flat[i : i + 2] for i in range(0, len(flat), 2)]
+
+
+def _numberlist_to_pb(values):
+    return common_pb2.NumberList(values=values)
+
+
+def _numberlist_from_pb(msg):
+    return list(msg.values)
+
+
 # message full_name -> (to_pb, from_pb) for values that are plain python rather
 # than compas Data objects, so the generic codec below can handle them too.
 _STRUCTS = {
     "compas_timber.proto.PointList": (_pointlist_to_pb, _pointlist_from_pb),
+    "compas_timber.proto.PlanarPointList": (_planar_pointlist_to_pb, _planar_pointlist_from_pb),
+    "compas_timber.proto.NumberList": (_numberlist_to_pb, _numberlist_from_pb),
 }
 
 
@@ -463,7 +482,7 @@ from compas_timber.proto import structural_pb2  # noqa: E402
 register(_fab.Contour, fabrication_pb2.ContourData)
 register(_fab.DualContour, fabrication_pb2.DualContourData)
 
-# every BTLxProcessing whose fields are plain scalars (plus machining_limits)
+# every BTLxProcessing which needs no conversion of its own. Fields of a __data__ without a field in the message travel in `attributes`.
 _PROCESSINGS = [
     "JackRafterCut",
     "DoubleCut",
@@ -482,6 +501,44 @@ _PROCESSINGS = [
     "LongitudinalCut",
     "SimpleScarf",
     "Text",
+    "Chamfer",
+    "Connector",
+    "CrampContour",
+    "Dovetail",
+    "FreeSurface",
+    "GlueArea",
+    "HipValleyRafterNotch",
+    "House",
+    "HouseMortise",
+    "InsulationArea",
+    "JapaneseMortise",
+    "JapaneseTenon",
+    "LockoutArea",
+    "LogHouseFront",
+    "LogHouseHalfLap",
+    "LogHouseJoint",
+    "Marking",
+    "MillContour",
+    "NailContour",
+    "PatternContour",
+    "PenContour",
+    "Planing",
+    "PlaningArea",
+    "PlasterArea",
+    "ProcessingGroup",
+    "ProfileCambered",
+    "ProfileFront",
+    "ProfileHead",
+    "RidgeValleyCut",
+    "RoundArch",
+    "SawContour",
+    "SawCut",
+    "ScarfJoint",
+    "ScrewContour",
+    "Sphere",
+    "TriangleCut",
+    "TyroleanDovetail",
+    "Variant",
 ]
 for _n in _PROCESSINGS:
     register(getattr(_fab, _n), getattr(fabrication_pb2, _n + "Data"))

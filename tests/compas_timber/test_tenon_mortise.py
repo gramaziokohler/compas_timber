@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from collections import OrderedDict
@@ -391,29 +393,67 @@ def test_tenon_scaled():
 
 
 @pytest.mark.parametrize(
-    "processing, boolean_op",
+    "processing, module, boolean_op",
     [
         (
             Tenon(OrientationType.END, 10.0, 20.0, 30.0, 80.0, 70.0, 60.0, False, False, 90.0, 50.0, 40.0, TenonShapeType.SQUARE, 15.0, True),
-            "compas_timber.fabrication.tenon.brep_union_first",
+            "compas_timber.fabrication.tenon",
+            "brep_union_first",
         ),
         (
             Mortise(10.0, 20.0, 30.0, 80.0, 70.0, 60.0, False, False, 90.0, 50.0, 40.0, TenonShapeType.SQUARE, 15.0),
-            "compas_timber.fabrication.mortise.brep_difference_first",
+            "compas_timber.fabrication.mortise",
+            "brep_difference_first",
         ),
     ],
 )
-def test_tenon_mortise_serialization(processing, boolean_op, cross_beam, mocker):
+def test_tenon_mortise_serialization(processing, module, boolean_op, cross_beam, mocker):
     restored = json_loads(json_dumps(processing))
 
     assert restored.__data__ == processing.__data__
 
-    # restored shape is an equal but not identical string, apply() must still treat it as SQUARE
-    volume = mocker.MagicMock()
-    mocker.patch.object(restored, "volume_from_params_and_beam", return_value=volume)
+    # restored shape is an equal but not identical string, apply() must still treat it as SQUARE: a plain box, with no
+    # rounded corners
+    mocker.patch.object(restored, "_box_from_params_and_beam", return_value=mocker.MagicMock())
     mocker.patch.object(restored, "frame_from_params_and_beam", return_value=Frame.worldXY())
-    mocker.patch(boolean_op)
+    mocker.patch(module + ".Brep")
+    mocker.patch(module + "." + boolean_op)
+    rounded = mocker.patch(module + ".brep_from_box_with_rounded_corners")
 
     restored.apply(mocker.MagicMock(), cross_beam)
 
-    volume.fillet.assert_not_called()
+    rounded.assert_not_called()
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("shape", ["automatic", "radius", "round"])
+def test_mortise_rounds_only_the_edges_along_its_depth(shape):
+    beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
+    beam.add_feature(Mortise(start_x=300.0, start_y=50.0, length=80.0, width=40.0, depth=60.0, shape=shape, shape_radius=10.0))
+
+    volume = beam.compute_elementgeometry(include_features=True).volume
+
+    assert not beam.debug_info
+    assert 20000000.0 - volume == pytest.approx(80.0 * 40.0 * 60.0 - (4.0 - math.pi) * 10.0**2 * 60.0, abs=1.0)
+
+
+@pytest.mark.requires_occ
+def test_tenon_rounds_only_the_edges_along_its_height():
+    beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
+    beam.add_feature(Tenon(orientation="end", start_x=900.0, start_y=50.0, length=80.0, width=40.0, height=60.0, shape="radius", shape_radius=10.0))
+
+    volume = beam.compute_elementgeometry(include_features=True).volume
+
+    assert not beam.debug_info
+    assert volume == pytest.approx(18000000.0 + 80.0 * 40.0 * 60.0 - (4.0 - math.pi) * 10.0**2 * 60.0, abs=1.0)
+
+
+@pytest.mark.requires_occ
+def test_default_shape_with_a_radius_of_half_the_width_is_applied():
+    beam = Beam(Frame.worldXY(), 1000.0, 100.0, 200.0)
+    beam.add_feature(Mortise(start_x=300.0, start_y=50.0))
+
+    volume = beam.compute_elementgeometry(include_features=True).volume
+
+    assert not beam.debug_info
+    assert volume < 20000000.0
