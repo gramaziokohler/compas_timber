@@ -1,8 +1,9 @@
 """Grasshopper: writes the sections drawn on a Rhino layer to the file the joint explorer watches.
 
 Draw each section as a closed polyline on one layer, flat in the Top view: X along the floor towards the hook, by the
-rotation axis, Y along the male beam. Its size doesn't matter: the joint stretches it to the floor's length and the
-female beam's width. Give it a name (Properties > Name), which the explorer shows in its "Section" dropdown.
+rotation axis, Y along the male beam. Its size doesn't matter: the joint scales it evenly to the female beam's
+width and moves its two sides together or apart to fit the floor, which keeps its angles, or, without `keep_angles`,
+stretches it to both. Give it a name (Properties > Name), which the explorer shows in its "Section" dropdown.
 
 In Grasshopper (Rhino 8), a Python 3 Script component with an input `run` (bool) and an output `report` calls it::
 

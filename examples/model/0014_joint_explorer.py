@@ -40,15 +40,43 @@ you let go of it in Rhino. The file is JSON, in the order of the dropdown::
 
     {"sections": [{"name": "Chevron", "points": [[x, y], ...]}, ...]}
 
-X runs along the floor towards the hook, by the rotation axis, Y along the male beam; the joint stretches the section to
-the floor's length and the female beam's width.
+X runs along the floor towards the hook, by the rotation axis, Y along the male beam. The section keeps its angles, so that
+one drawn after a dovetail cutter's flank can be milled with it: it is scaled evenly to the female beam's width, and only
+the distance between its two sides changes, to fit the floor. Without "Keep the section's angles", it is stretched to the
+floor's length and the female beam's width. The preview shows the section as it lies on the floor, and lists the angles
+of its slanting walls.
+
+The joints of a whole structure, grouped into families which share a design: give the folder of its families.json, as
+a builder of the structure writes it::
+
+    python examples/model/0014_joint_explorer.py --designs "C:/path/to/project" --sections "C:/path/to/sections.json"
+
+A "Family" dropdown picks the joints of one topology ("X", "T" or "L", as COMPAS Timber names them) and sets their
+beams, which are locked, as are the parameters the structure sets (e.g. the lap side and the side of the rotation axis,
+which follow from how each beam is assembled). The "Type" dropdown then picks the family's joint type among those the
+structure offers for it (e.g. "X-Rotational Lap" or the conventional "X-Lap"), which decides how its parts go in: the
+builder plans the assembly again with it. What you change is
+kept as the family's design or, with a single joint of it picked in the "Joint" dropdown, as how that joint differs
+from its family; "Send to Grasshopper" saves it all to designs.json in the same folder, which the builder builds, and
+brings Grasshopper's window forward (that of the Rhino given with ``--return-to``, if any). families.json is JSON::
+
+    {"families": [{"name": "X", "joint": "X-Rotational Lap", "choices": ["X-Rotational Lap", "X-Lap"],
+                   "beams": {"main_width": 100.0, ...}, "locked": ["flip_lap_side", "flip_axis"],
+                   "locked_by": {"X-Lap": ["flip_lap_side"], ...}, "joints": ["C01-X01", ...]}, ...]}
+
+and designs.json::
+
+    {"schema": "joint_designs/1", "families": {"X": {"joint": "X-Rotational Lap", "angle": 15.0, ...}},
+     "joints": {"C01-X01": {...}}, "sent": "2026-12-19 14:00:00"}
 
 """
 
 import argparse
+import ctypes
 import json
 import math
 import os
+import sys
 import time
 
 import numpy as np
@@ -59,9 +87,7 @@ from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import Point
-from compas.geometry import Rotation
 from compas.geometry import Sphere
-from compas.geometry import Translation
 from compas.geometry import Vector
 from compas.scene import register
 from compas.scene import register_scene_objects
@@ -120,9 +146,23 @@ from compas_timber.connections import XNotchJoint
 from compas_timber.connections import XRotationalLapJoint
 from compas_timber.connections import YButtJoint
 from compas_timber.elements import Beam
+from compas_timber.errors import BeamJoiningError
 from compas_timber.fabrication import StepShapeType
 from compas_timber.fabrication import TenonShapeType
 from compas_timber.model import TimberModel
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the insertion rules beside this file
+from joint_insertion import Slide  # noqa: E402
+from joint_insertion import Swing  # noqa: E402
+from joint_insertion import about_the_lap_axis  # noqa: E402
+from joint_insertion import about_the_rotation_axis  # noqa: E402
+from joint_insertion import along_main_axis  # noqa: E402
+from joint_insertion import apart_from_the_lap  # noqa: E402
+from joint_insertion import apart_from_the_scarf  # noqa: E402
+from joint_insertion import off_the_cross_face  # noqa: E402
+from joint_insertion import off_the_seat  # noqa: E402
+from joint_insertion import out_of_the_dovetail  # noqa: E402
+from joint_insertion import out_of_the_notch  # noqa: E402
 
 # ==========================================================================
 # Parameters
@@ -305,106 +345,9 @@ ROTATIONAL_LAP = [
     angle("taper_angle", "Taper angle (walls off the arcs, at the floor)", 0.0, 15.0, default=0.0, step=0.5),
     toggle("extended", "Extended (outer segments through)"),
     choice("segments", "Segments (outer : middle : outer)", list(SEGMENTS), default="auto", mapping=SEGMENTS),
+    toggle("keep_angles", "Keep the section's angles (not stretched)", default=True),
     SECTION,
 ]
-
-
-# ==========================================================================
-# Insertion directions
-# ==========================================================================
-# The joints don't define how their pieces go together (yet), so the explorer derives an insertion direction per
-# joint type from the joint's own cuts, and exploding moves the pieces out along it, i.e. it plays the assembly
-# backwards. Every rule was checked for collisions at several angles: moving the pieces apart along it never makes
-# them overlap. Each rule maps an element of the joint to how it moves out: a direction it slides in, or a `Swing`
-# about an axis; elements left out stay put. `away` maps each beam to the direction along its own axis that points
-# away from the joint.
-
-
-def unit(vector):
-    return vector.unitized() if vector.length > 1e-9 else vector
-
-
-class Slide(object):
-    """Moves an element along a direction, by the explode distance."""
-
-    def __init__(self, direction):
-        self.direction = unit(direction)
-
-    def at(self, distance):
-        return Translation.from_vector(self.direction * distance)
-
-
-class Swing(object):
-    """Rotates an element about an axis, by the angle at which a point at `radius` from the axis travels the explode
-    distance, up to `max_angle` degrees."""
-
-    def __init__(self, axis, radius, max_angle=90.0):
-        self.axis = axis
-        self.radius = radius
-        self.max_angle = math.radians(max_angle)
-
-    def at(self, distance):
-        angle = min(distance / self.radius, self.max_angle)
-        return Rotation.from_axis_and_angle(self.axis.direction, angle, point=self.axis.start)
-
-
-def about_the_rotation_axis(joint, away):
-    """Rotational tenon: the main beam turns about the joint's rotation axis, which runs along it, and the tenon swings
-    out of the cross beam's face following its arcs. It stops well past the turn which brings the tenon out, but
-    before the tenon comes round to the cross beam again."""
-    max_angle = joint.release_angle + 60.0
-    if joint.return_angle is not None:
-        max_angle = min(max_angle, joint.return_angle - 5.0)
-    return {joint.main_beam: Swing(joint.rotation_axis, joint.rotation_radius, max_angle=max_angle)}
-
-
-def about_the_lap_axis(joint, away):
-    """Rotational lap: the male beam turns about the rotation axis, which runs along it on the female beam's lap face,
-    and swings out of the pocket. It stops a little past the turn which frees it."""
-    return {joint.male_beam: Swing(joint.rotation_axis, joint.rotation_radius, max_angle=joint.release_angle + 30.0)}
-
-
-def along_main_axis(joint, away):
-    """Butt and step joints: the main beam slides out along its own axis."""
-    main = joint.elements[0]
-    return {main: away[main]}
-
-
-def off_the_cross_face(joint, away):
-    """Tenons: the tenon is square to the cross beam's face at any angle between the beams, so it comes out along that face's normal."""
-    return {joint.main_beam: joint.cross_beam.ref_sides[joint.cross_beam_ref_side_index].normal}
-
-
-def apart_from_the_lap(joint, away):
-    """Laps: both beams move off the lap, along the normal of beam b's lap face."""
-    beam_a, beam_b = joint.elements
-    normal = beam_b.ref_sides[joint.ref_side_index_b].normal
-    return {beam_a: normal, beam_b: -normal}
-
-
-def out_of_the_dovetail(joint, away):
-    """Dovetail: the tenon slides out through the open face of the dovetail mortise; pulling it along the main beam is what a dovetail prevents."""
-    return {joint.main_beam: joint.main_beam.ref_sides[joint.main_beam_ref_side_index].normal}
-
-
-def off_the_seat(joint, away):
-    """Birdsmouth: the rafter lifts off both faces of the cross beam it sits on."""
-    normal = Vector(0, 0, 0)
-    for index in joint.cross_ref_side_indices:
-        normal += joint.cross_beam.ref_sides[index].normal
-    return {joint.main_beam: normal}
-
-
-def out_of_the_notch(joint, away):
-    """Notch: the notched beam lifts off the solid beam, away from the face the notch is cut into."""
-    normal = joint.notch_beam.ref_sides[joint.main_ref_side_index].normal
-    return {joint.notch_beam: -normal, joint.solid_beam: normal}
-
-
-def apart_from_the_scarf(joint, away):
-    """Scarf: the two halves separate across the scarf, along the normal of the main beam's reference side."""
-    normal = joint.main_beam.ref_sides[joint.main_beam_ref_side_index].normal
-    return {joint.main_beam: normal, joint.cross_beam: -normal}
 
 
 class JointSpec(object):
@@ -740,19 +683,150 @@ def read_sections(path):
     return sections
 
 
-class SectionFile(object):
-    """Watches a file of sections, and calls `loaded` with them when it is written, or `failed` with a message when it
-    can't be read.
+def read_families(path):
+    """The joint families in a file, as dicts in its order.
+
+    The file is JSON: ``{"families": [{"name": "X", "joint": "X-Rotational Lap", "choices": [...], "beams":
+    {"main_width": ...}, "locked": ["flip_lap_side", ...], "locked_by": {...}, "joints": ["C01-X01", ...]}, ...]}``:
+    the joints of a structure grouped by the design they share, the joint type as named in the dropdown and those it
+    may take instead, the beam settings of the joint, and the joint parameters the structure sets for each joint
+    (for each joint type), which the design leaves alone. Families of joint types the explorer doesn't have are left
+    out.
+
+    """
+    with open(path, encoding="utf-8") as stream:
+        data = json.load(stream)
+    names = set(spec.name for spec in JOINTS)
+    families = []
+    for entry in data["families"]:
+        if entry["joint"] not in names:
+            continue
+        families.append(
+            {
+                "name": str(entry["name"]),
+                "joint": entry["joint"],
+                "beams": {key: float(value) for key, value in entry.get("beams", {}).items()},
+                "locked": list(entry.get("locked", [])),
+                "choices": [name for name in entry.get("choices", [entry["joint"]]) if name in names],
+                "locked_by": dict((name, list(locked)) for name, locked in entry.get("locked_by", {}).items()),
+                "joints": [str(joint) for joint in entry.get("joints", [])],
+            }
+        )
+    return families
+
+
+DESIGNS_SCHEMA = "joint_designs/1"
+DESIGNS_REVISION = 2  # since 2, sections keep their angles unless a design says otherwise, see `read_designs`
+NO_FAMILY = "(none: free play)"
+
+
+def bring_forward(pid=None):
+    """Brings the windows of Rhino, and over it Grasshopper's, to the front: those of the process `pid`, or, without
+    it, any titled "Grasshopper". True if it found one. Windows only: elsewhere, nothing."""
+    if os.name != "nt":
+        return False
+    from ctypes import wintypes
+
+    user32 = ctypes.windll.user32
+    found = {"rhino": [], "grasshopper": []}
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        if not user32.IsWindowVisible(window):
+            return True
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        length = user32.GetWindowTextLengthW(window)
+        title = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(window, title, length + 1)
+        if title.value.startswith("Grasshopper") and (pid is None or owner.value == pid):
+            found["grasshopper"].append(window)
+        elif pid is not None and owner.value == pid and "Rhino" in title.value:
+            found["rhino"].append(window)
+        return True
+
+    user32.EnumWindows(look, 0)
+    windows = found["rhino"][:1] + found["grasshopper"][:1]
+    for window in windows:
+        if user32.IsIconic(window):
+            user32.ShowWindow(window, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(window)
+    return bool(windows)
+
+
+def read_designs(path):
+    """The designs of the joint families in a file, ``{"families": {name: {parameter: value}}, "joints": {id:
+    {parameter: value}}}``: those of each family, and those in which single joints differ from their family's. An
+    empty one if there is no such file.
+
+    In designs saved before sections kept their angles by default, stretching them was nobody's choice: they keep them
+    now, and are marked as `updated`, to be sent again."""
+    if not os.path.isfile(path):
+        return {"families": {}, "joints": {}}
+    with open(path, encoding="utf-8") as stream:
+        data = json.load(stream)
+    designs = {"families": dict(data.get("families", {})), "joints": dict(data.get("joints", {}))}
+    if data.get("sent"):
+        designs["sent"] = data["sent"]  # when they were last sent to Grasshopper: the builder cuts the joints then
+    if data.get("revision", 1) < DESIGNS_REVISION:
+        for design in designs["families"].values():
+            if design.get("section") and not design.get("keep_angles"):
+                design["keep_angles"] = designs["updated"] = True
+        for design in designs["joints"].values():
+            if design.get("keep_angles") is False:
+                del design["keep_angles"]
+                designs["updated"] = True
+    return designs
+
+
+def write_designs(path, designs):
+    """Writes the designs, replacing the file in one go, so that a program watching it never reads half of it."""
+    data = {"schema": DESIGNS_SCHEMA, "revision": DESIGNS_REVISION, "families": designs["families"], "joints": designs["joints"]}
+    if designs.get("sent"):
+        data["sent"] = designs["sent"]
+    text = json.dumps(data, indent=1)
+    temporary = path + ".writing"
+    with open(temporary, "w", encoding="utf-8") as stream:
+        stream.write(text)
+    for attempt in range(50):  # Windows refuses while another program (the builder, Grasshopper) is reading the file
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if attempt == 49:
+                raise
+            time.sleep(0.1)
+
+
+def same_points(a, b):
+    return a is not None and b is not None and len(a) == len(b) and all(abs(p[0] - q[0]) < 1e-6 and abs(p[1] - q[1]) < 1e-6 for p, q in zip(a, b))
+
+
+def to_json(value):
+    """A joint argument as written to a file of designs."""
+    if isinstance(value, float):
+        return round(value, 6)
+    if isinstance(value, (list, tuple)):
+        return [to_json(item) for item in value]
+    return value
+
+
+class WatchedFile(object):
+    """Watches a file, and calls `loaded` with what `read` makes of it when it is written, or `failed` with a message
+    when it can't be read.
 
     Writers often replace a file instead of writing into it, which ends the watch on it: the folder is watched too, and
-    the file again whenever it is back. Bursts of changes are read once, when they have settled.
+    the file again whenever it is back. Bursts of changes are read once, when they have settled, and changes to other
+    files of the folder not at all.
 
     """
 
-    def __init__(self, path, loaded, failed):
+    def __init__(self, path, read, loaded, failed):
         self.path = os.path.abspath(path)
+        self.read = read
         self.loaded = loaded
         self.failed = failed
+        self.stamp = None  # when the file read last was written, and its size
         self.watcher = QFileSystemWatcher()
         self.timer = QTimer()
         self.timer.setSingleShot(True)
@@ -775,23 +849,86 @@ class SectionFile(object):
     def load(self):
         self._watch()
         if not os.path.isfile(self.path):
+            self.stamp = None
             self.failed("waiting for {}".format(self.path))
             return
+        status = os.stat(self.path)
+        stamp = (status.st_mtime_ns, status.st_size)
+        if stamp == self.stamp:
+            return
         try:
-            sections = read_sections(self.path)
+            data = self.read(self.path)
         except (OSError, ValueError, KeyError, TypeError, IndexError) as error:  # e.g. caught halfway through a write
             self.failed("can't read {}: {}".format(self.name, error))
             return
-        self.loaded(sections)
+        self.stamp = stamp
+        self.loaded(data)
+
+
+class SectionFile(WatchedFile):
+    """Watches a file of sections (see `read_sections`)."""
+
+    def __init__(self, path, loaded, failed):
+        super().__init__(path, read_sections, loaded, failed)
+
+
+def section_on_floor(joint):
+    """The section as it lies on the joint's floor: its corners, X from the floor's far end and Y from the female beam's
+    side, and the floor's size along both. None if the joint has no layout."""
+    try:
+        layout = joint._layout()
+    except BeamJoiningError:
+        return None
+    length, width = math.dist(layout["near"], layout["far"]), layout["female_width"]
+    far = [(s * length, t * width) for stretch in layout["stretches"] for s, t in ((stretch[2], stretch[0]), (stretch[3], stretch[1]))]
+    near = [(s * length, t * width) for stretch in layout["stretches"] for s, t in ((stretch[4], stretch[0]), (stretch[5], stretch[1]))]
+    corners = []
+    for corner in far + near[::-1]:
+        if not corners or math.dist(corners[-1], corner) > 1e-6:
+            corners.append(corner)
+    return corners, (length, width)
+
+
+def wall_angles(joint):
+    """The angles between the walls and the rotation axis, in degrees, as (drawn, cut) pairs without repeats: as the
+    section is drawn, and as the joint has them, which is what the flank of a cutter turning along the axis must have."""
+    layout = joint._layout()
+    section = joint.section or RECTANGLE
+    xs, ys = [point[0] for point in section], [point[1] for point in section]
+    proportion = (max(xs) - min(xs)) / (max(ys) - min(ys))
+
+    def radius(s, center):
+        near, far = layout["near"], layout["far"]
+        return math.dist((far[0] + (near[0] - far[0]) * s, far[1] + (near[1] - far[1]) * s), center)
+
+    pairs = set()
+    for drawn, cut in zip(joint._split_section()[0], layout["stretches"]):
+        for index, center in ((2, layout["far_center"]), (4, layout["near_center"])):
+            if abs(drawn[index + 1] - drawn[index]) > 1e-9:
+                slope = abs(drawn[index + 1] - drawn[index]) * proportion / (drawn[1] - drawn[0])
+                turned = abs(radius(cut[index + 1], center) - radius(cut[index], center)) / ((cut[1] - cut[0]) * layout["female_width"])
+                pairs.add((round(math.degrees(math.atan(slope)), 1), round(math.degrees(math.atan(turned)), 1)))
+    return sorted(pairs)
+
+
+def section_widths(joint):
+    """How wide a section keeping its angles is drawn, at the size of the beams, and how wide it is on the floor, between
+    the walls."""
+    layout = joint._layout()
+    section = joint.section or RECTANGLE
+    xs, ys = [point[0] for point in section], [point[1] for point in section]
+    nearest = max(max(stretch[4:6]) for stretch in layout["stretches"])
+    return (max(xs) - min(xs)) * layout["female_width"] / (max(ys) - min(ys)), nearest * math.dist(layout["near"], layout["far"])
 
 
 class SectionCanvas(QWidget):
-    """Draws a section as the joint reads it: stretched to a square, X towards the hook on the right, Y along the male
-    beam upwards."""
+    """Draws a section as it lies on the floor of the joint, to scale, X towards the hook on the right, Y along the male
+    beam upwards; stretched to a square if the joint cannot be made."""
 
     def __init__(self):
         super().__init__()
         self.points = RECTANGLE
+        self.floor = None  # the size of the floor the points are on, if they are
         self.failed = False
         self.through = []  # the bands of the section's Y, normalized, which reach through the female beam
         self.setMinimumHeight(150)
@@ -808,15 +945,19 @@ class SectionCanvas(QWidget):
         painter.setFont(font)
 
         side = self.height() - 30.0
-        left, top = (self.width() - side) / 2.0, 6.0
+        xs, ys = [point[0] for point in self.points], [point[1] for point in self.points]
+        if self.floor:
+            x0, y0, (dx, dy) = 0.0, 0.0, self.floor
+        else:
+            x0, y0, dx, dy = min(xs), min(ys), (max(xs) - min(xs)) or 1.0, (max(ys) - min(ys)) or 1.0
+        across = min(side * dx / dy, self.width() - 60.0) if self.floor else side
+        left, top = (self.width() - across) / 2.0, 6.0
         pen = QPen(QColor("#999999"))
         pen.setStyle(Qt.DashLine)
         painter.setPen(pen)
-        painter.drawRect(QRectF(left, top, side, side))
+        painter.drawRect(QRectF(left, top, across, side))
 
-        xs, ys = [point[0] for point in self.points], [point[1] for point in self.points]
-        dx, dy = (max(xs) - min(xs)) or 1.0, (max(ys) - min(ys)) or 1.0
-        corners = [QPointF(left + side * (x - min(xs)) / dx, top + side * (1.0 - (y - min(ys)) / dy)) for x, y in zip(xs, ys)]
+        corners = [QPointF(left + across * (x - x0) / dx, top + side * (1.0 - (y - y0) / dy)) for x, y in zip(xs, ys)]
         painter.setBrush(QColor(TEAL_PALE.hex))
         painter.setPen(QPen(QColor(ERROR_COLOR if self.failed else EDGE_COLOR.hex), 2.0 if self.failed else 1.5))
         painter.drawPolygon(QPolygonF(corners))
@@ -828,13 +969,13 @@ class SectionCanvas(QWidget):
             painter.setBrush(QBrush(QColor(TEAL.hex), Qt.BDiagPattern))
             for t0, t1 in self.through:
                 band = QPainterPath()
-                band.addRect(QRectF(left - 1.0, top + side * (1.0 - t1), side + 2.0, side * (t1 - t0)))
+                band.addRect(QRectF(left - 1.0, top + side * (1.0 - t1), across + 2.0, side * (t1 - t0)))
                 painter.drawPath(outline.intersected(band))
             pen = QPen(QColor(TEAL.hex), 1.0)
             pen.setStyle(Qt.DashLine)
             painter.setPen(pen)
             for t in sorted(set(t for band in self.through for t in band) - {0.0, 1.0}):
-                painter.drawLine(QPointF(left - 6.0, top + side * (1.0 - t)), QPointF(left + side + 6.0, top + side * (1.0 - t)))
+                painter.drawLine(QPointF(left - 6.0, top + side * (1.0 - t)), QPointF(left + across + 6.0, top + side * (1.0 - t)))
             painter.setPen(QPen(QColor(ERROR_COLOR if self.failed else EDGE_COLOR.hex), 2.0 if self.failed else 1.5))
             painter.setBrush(Qt.NoBrush)
             painter.drawPolygon(QPolygonF(corners))
@@ -843,7 +984,7 @@ class SectionCanvas(QWidget):
             painter.drawEllipse(corner, 2.0, 2.0)
 
         painter.setPen(text)
-        below = QRectF(left - 60.0, top + side + 3.0, side + 120.0, 18.0)
+        below = QRectF(left - 60.0, top + side + 3.0, across + 120.0, 18.0)
         painter.drawText(below, Qt.AlignLeft | Qt.AlignTop, "     far end")
         painter.drawText(below, Qt.AlignRight | Qt.AlignTop, "hook, by the axis \u2192     ")
         painter.save()
@@ -872,8 +1013,9 @@ class SectionPreview(Component):
         layout.addWidget(self.caption)
         self.widget.setLayout(layout)
 
-    def show(self, points, failed, caption, through=None):
+    def show(self, points, failed, caption, through=None, floor=None):
         self.canvas.points = points or RECTANGLE
+        self.canvas.floor = floor
         self.canvas.failed = failed
         self.canvas.through = through or []
         self.canvas.update()
@@ -1138,13 +1280,29 @@ class JointExplorer(object):
         The name of the joint to start with.
     sections_path : str, optional
         A file of sections for the rotational lap to offer besides the presets, watched for changes.
+    designs_path : str, optional
+        A folder with families.json, the joint families of a structure (see `read_families`), watched for changes:
+        picking a family sets the joint type and the beams, and the parameters it is given are saved to designs.json
+        in the same folder, as the family's design or, with a joint of it picked, as how that joint differs from it.
 
     """
 
-    def __init__(self, viewer, joint_name, sections_path=None):
+    def __init__(self, viewer, joint_name, sections_path=None, designs_path=None, return_to=None):
         register_drawing()
         self.viewer = viewer
-        self.state = {"joint": joint_name}
+        self.state = {"joint": joint_name, "family": "", "family_joint": ""}
+        self.families = {}  # by name, read from `family_file`
+        self.families_seen = False
+        self.design_sections = {}  # name: points, of the sections of saved designs which are not among the others
+        self.design_folder = None
+        self.return_to = return_to  # the process id of the Rhino whose Grasshopper "Send to Grasshopper" brings forward
+        self.draft = None  # the designs as changed here and not yet sent to designs.json, else None
+        if designs_path:
+            self.design_folder = designs_path if os.path.isdir(designs_path) else os.path.dirname(os.path.abspath(designs_path))
+        self.save_timer = QTimer()
+        self.save_timer.setSingleShot(True)
+        self.save_timer.setInterval(500)  # keep a slider drag once, when it ends
+        self.save_timer.timeout.connect(self.save_design)
         self.beam_settings = {}
         self.joint_values = {}
         self.auto = set()  # names of the joint parameters left to the joint
@@ -1172,6 +1330,10 @@ class JointExplorer(object):
             self.section_file = SectionFile(sections_path, self.on_sections, self.on_sections_failed)
             self.section_file.load()
         self.select_joint(joint_name)
+        self.family_file = None
+        if self.design_folder:
+            self.family_file = WatchedFile(os.path.join(self.design_folder, "families.json"), read_families, self.on_families, self.on_families_failed)
+            self.family_file.load()
 
     # ----------------------------------------------------------------------
     # side dock
@@ -1188,8 +1350,24 @@ class JointExplorer(object):
                 items.append((None, None))
             items.append((spec.name, spec.name))
 
+        if self.design_folder:
+            dock.add(heading("Joint families"))
+            self.family_box = ComboBox(self.state, "family", [(NO_FAMILY, "")], title="Family", action=lambda component, name: self.select_family(name))
+            dock.add(self.family_box)
+            self.family_joint_box = ComboBox(
+                self.state, "family_joint", [("all joints", "")], title="Joint", action=lambda component, name: self.select_family(self.state["family"], keep_joint=True)
+            )
+            dock.add(self.family_joint_box)
+            self.family_status = Label(style="padding: 2px 9px 6px 9px; font-size: 11px;")
+            dock.add(self.family_status)
+            self.send_button = Button(
+                text="Send to Grasshopper", tooltip="Save the designs to designs.json, which the builder builds, and bring Grasshopper forward", action=self.send_designs
+            )
+            dock.add(self.send_button)
+
         dock.add(heading("Joint"))
-        dock.add(ComboBox(self.state, "joint", items, title="Type", action=lambda component, name: self.select_joint(name)))
+        self.type_box = ComboBox(self.state, "joint", items, title="Type", action=lambda component, name: self.on_type_picked(name))
+        dock.add(self.type_box)
         self.description = Label(style="padding: 2px 9px 4px 9px; font-size: 11px;")
         dock.add(self.description)
         self.info = Label(style="padding: 6px 9px;")
@@ -1258,7 +1436,32 @@ class JointExplorer(object):
     # state changes
     # ----------------------------------------------------------------------
 
-    def select_joint(self, name):
+    def on_type_picked(self, name):
+        """A joint type picked by hand becomes the family's, if it is one of those the family may take (its design
+        then starts over, as the parameters differ); another leaves the family being designed."""
+        family = self.families.get(self.state["family"])
+        if family is not None and name in family["choices"]:
+            if name != self._family_type(family):
+                if self.save_timer.isActive():
+                    self.save_timer.stop()
+                designs = json.loads(json.dumps(self._designs()))  # a copy
+                designs["families"][family["name"]] = {"joint": name}
+                for joint in family["joints"]:  # how single joints differed was for the other type
+                    designs["joints"].pop(joint, None)
+                self.draft = designs
+                self.select_family(family["name"], keep_joint=True)
+                self._show_unsent()
+                self.family_status.text = "<b>{}</b> joints are now <b>{}</b>: <b>Send to Grasshopper</b> to plan the assembly with them and cut them.".format(
+                    family["name"], name
+                )
+            return
+        if family is not None:
+            self.state["family"] = ""
+            self.family_box.sync_from_bound_object("")
+            self.select_family("", rebuild=False)
+        self.select_joint(name)
+
+    def select_joint(self, name, rebuild=True):
         previous = self.spec
         self.spec = next(spec for spec in JOINTS if spec.name == name)
         self.description.text = "<b>{}</b> &middot; {}<br>{}".format(self.spec.cls.__name__, TOPOLOGY_NAMES[self.spec.topology], self.spec.description)
@@ -1286,7 +1489,8 @@ class JointExplorer(object):
             self.param_container.display_text("This joint has no parameters.")
         for param in self.spec.params:
             self._mark_auto(param)
-        self.rebuild()
+        if rebuild:
+            self.rebuild()
 
     def reset_joint_params(self, rebuild=True):
         self.auto = set(param.name for param in self.spec.params if param.is_auto)
@@ -1296,6 +1500,8 @@ class JointExplorer(object):
             for param in self.spec.params:
                 self._set_widget(param, self.joint_values[param.name])
                 self._mark_auto(param)
+            if self.state["family"]:
+                self.save_timer.start()
             self.rebuild()
 
     def on_beam_changed(self, param, value):
@@ -1305,7 +1511,228 @@ class JointExplorer(object):
         if param.name in self.auto:
             self.auto.discard(param.name)
             self._mark_auto(param)
+        if self.state["family"]:
+            self.save_timer.start()
         self.rebuild_timer.start()
+
+    # ----------------------------------------------------------------------
+    # joint families of a design folder
+    # ----------------------------------------------------------------------
+
+    def on_families(self, families):
+        """Offers the families read from families.json, and shows the one being designed again, as the structure
+        may have changed its beams or joints."""
+        if self.save_timer.isActive():  # what was changed last is saved before the design is read back
+            self.save_timer.stop()
+            self.save_design()
+        self.families = {family["name"]: family for family in families}
+        self.family_box.set_items([(NO_FAMILY, "")] + [(name, name) for name in self.families])
+        note = "{} famil{} from <b>{}</b>, read at {}".format(len(families), "y" if len(families) == 1 else "ies", self.family_file.name, time.strftime("%H:%M:%S"))
+        if self.state["family"] in self.families:
+            self.select_family(self.state["family"], keep_joint=True, note=note)
+        elif self.state["family"] or (families and not self.families_seen):
+            # the family was dropped, or the first families came in: start with the first
+            self.state["family"] = families[0]["name"] if families else ""
+            self.family_box.sync_from_bound_object(self.state["family"])
+            self.select_family(self.state["family"], note=note)
+        else:
+            self.family_status.text = note
+        self.families_seen = True
+
+    def on_families_failed(self, message):
+        self.family_status.text = '<span style="color:{}">{}</span>'.format(ERROR_COLOR, self._message(message))
+
+    def select_family(self, name, keep_joint=False, rebuild=True, note=None):
+        """Sets the joint type and the beams of a family, and its design, or that of the joint of it picked; or, with
+        no family, frees the beams."""
+        self.state["family"] = name
+        family = self.families.get(name)
+        if not keep_joint or family is None or self.state["family_joint"] not in family["joints"]:
+            self.state["family_joint"] = ""
+        if family is None:
+            self.family_joint_box.set_items([("all joints", "")])
+            self.family_status.text = note or "Pick a family to design its joints; <b>Send to Grasshopper</b> saves them to designs.json."
+            self._lock(self._fill(self.beam_container, beam_params(self.spec.topology), self.beam_settings, self.on_beam_changed), [])
+            self._lock(self.param_widgets, [])
+            if rebuild:
+                self.rebuild()
+            return
+        count = len(family["joints"])
+        self.family_joint_box.set_items([("all {} joints".format(count), "")] + [(joint, joint) for joint in family["joints"]])
+        # the parameters' widgets are made anew, to be set from the design
+        joint_type = self._family_type(family)
+        self.state["joint"] = joint_type
+        self.type_box.sync_from_bound_object(joint_type)
+        self.select_joint(joint_type, rebuild=False)
+        self.beam_settings.update(family["beams"])
+        beam_widgets = self._fill(self.beam_container, beam_params(self.spec.topology), self.beam_settings, self.on_beam_changed)
+        self._lock(beam_widgets, list(beam_widgets))
+        self._load_design(family)
+        target = self.state["family_joint"] or "all {} joints".format(count)
+        others = [name for name in family["choices"] if name != joint_type]
+        self.family_status.text = "{}Designing <b>{}</b> ({}): {}. The beams and the greyed parameters are set by the structure.{}".format(
+            (note + "<br>") if note else "",
+            family["name"],
+            joint_type,
+            target,
+            " Type: also {}.".format(" or ".join(others)) if others else "",
+        )
+        if self._designs().get("updated"):
+            self.family_status.text += "<br><b>New: sections keep the angles they are drawn with. Send to Grasshopper</b> to cut the joints so."
+        self._show_unsent()
+        if rebuild:
+            self.rebuild()
+
+    def _family_type(self, family):
+        """The joint type of a family: the one its design picks, if it may take it, else the one it was planned with."""
+        chosen = self._designs()["families"].get(family["name"], {}).get("joint")
+        return chosen if chosen in family["choices"] else family["joint"]
+
+    def _locked(self, family):
+        """The parameters the structure sets for the family's joints, for its joint type."""
+        return family["locked_by"].get(self._family_type(family), family["locked"])
+
+    @staticmethod
+    def _lock(widgets, names):
+        for name, widget in widgets.items():
+            widget.widget.setEnabled(name not in names)
+            if name in names:
+                widget.widget.setToolTip("Set by the structure")
+
+    def _load_design(self, family):
+        """Shows the family's design from designs.json, and over it that of the joint picked; parameters it leaves out
+        are back to auto or their defaults."""
+        designs = self._designs()
+        values = dict(designs["families"].get(family["name"], {}))
+        if self.state["family_joint"]:
+            values.update(designs["joints"].get(self.state["family_joint"], {}))
+        self.auto = set(param.name for param in self.spec.params if param.is_auto)
+        for param in self.spec.params:
+            self.joint_values[param.name] = param.placeholder if param.is_auto else param.default
+            if param.name in self._locked(family) or param.name not in values:
+                continue
+            if param is SECTION:
+                value = self._section_choice(values["section"], values.get("section_name"))
+            elif param.mapping is not None:
+                value = next((key for key, mapped in param.mapping.items() if mapped == values[param.name]), None)
+            else:
+                value = values[param.name]
+            if value is None:
+                continue
+            self.joint_values[param.name] = value
+            self.auto.discard(param.name)
+        for param in self.spec.params:
+            self._set_widget(param, self.joint_values[param.name])
+            self._mark_auto(param)
+        self._lock(self.param_widgets, self._locked(family))
+
+    def _section_choice(self, points, name):
+        """The choice of the section dropdown showing a saved section: the one of its name, if it still has those
+        points, or else one of the others which has, or else a new one."""
+        if points is None:
+            return "Rectangle"
+        if name in SECTION.mapping and same_points(SECTION.mapping[name], points):
+            return name
+        for key, mapped in SECTION.mapping.items():
+            if same_points(mapped, points):
+                return key
+        label, count = "{} (saved)".format(name or "Section"), 1
+        while label in SECTION.mapping:
+            count += 1
+            label = "{} (saved {})".format(name or "Section", count)
+        self.design_sections[label] = points
+        self._offer_sections()
+        return label
+
+    def _offer_sections(self):
+        """Fills the section dropdown: the presets, then the sections of the file, then those of saved designs."""
+        extra = list(self.file_sections) + list(self.design_sections)
+        SECTION.choices = list(SECTIONS) + ([None] + extra if extra else [])
+        SECTION.mapping = dict(SECTIONS, **self.file_sections, **self.design_sections)
+        widget = self.param_widgets.get(SECTION.name)
+        if widget is not None and self.spec is not None and SECTION in self.spec.params:
+            widget.set_items([(choice_, choice_) for choice_ in SECTION.choices])
+
+    def _designs(self):
+        """The designs being edited: those not yet sent, else those of designs.json."""
+        if self.draft is not None:
+            return self.draft
+        try:
+            return read_designs(os.path.join(self.design_folder, "designs.json"))
+        except (OSError, ValueError) as error:
+            self.family_status.text = '<span style="color:{}">can\'t read designs.json: {}</span>'.format(ERROR_COLOR, error)
+            return {"families": {}, "joints": {}}
+
+    def _sent(self):
+        """Whether the designs being edited are those of designs.json."""
+        if self._designs().get("updated"):  # as they were read, see `read_designs`
+            return False
+        if self.draft is None:
+            return True
+        try:
+            return read_designs(os.path.join(self.design_folder, "designs.json")) == self.draft
+        except (OSError, ValueError):
+            return False
+
+    def _show_unsent(self):
+        sent = self._sent()
+        self.send_button.widget.setText("Send to Grasshopper" if sent else "Send to Grasshopper  (changes not sent)")
+        self.send_button.widget.setStyleSheet("" if sent else "font-weight: bold;")
+
+    def send_designs(self):
+        """Saves the designs being edited to designs.json, marked as sent: Grasshopper, or a builder it runs, then cuts
+        the joints into the beams; and brings Grasshopper forward."""
+        if self.save_timer.isActive():  # the last change, kept first
+            self.save_timer.stop()
+            self.save_design()
+        path = os.path.join(self.design_folder, "designs.json")
+        designs = dict(self._designs(), sent=time.strftime("%Y-%m-%d %H:%M:%S"))
+        try:
+            write_designs(path, designs)
+        except OSError as error:
+            self.family_status.text = '<span style="color:{}">can\'t save designs.json: {}</span>'.format(ERROR_COLOR, error)
+            return
+        note = "Sent at {}: Grasshopper shows the beams once the joints are cut into them.".format(time.strftime("%H:%M:%S"))
+        self.draft = None
+        self.family_status.text = note
+        self._show_unsent()
+        bring_forward(self.return_to)
+
+    def save_design(self):
+        """Keeps the parameters given, as the design of the family being designed or, with a joint of it picked, as
+        how that joint differs from it, until "Send to Grasshopper" saves them to designs.json."""
+        family = self.families.get(self.state["family"])
+        if family is None or self.spec is None or self.spec.name != self._family_type(family):
+            return
+        values = {}
+        locked = self._locked(family)
+        for param in self.spec.params:
+            if param.name in self.auto or param.name in locked:
+                continue
+            value = self.joint_values[param.name]
+            if param is SECTION:
+                values["section"] = to_json(SECTION.mapping.get(value))
+                values["section_name"] = value
+            else:
+                values[param.name] = to_json(param.to_argument(value))
+        designs = json.loads(json.dumps(self._designs()))  # a copy
+        joint = self.state["family_joint"]
+        if joint:
+            base = designs["families"].get(family["name"], {})
+            override = {key: value for key, value in values.items() if base.get(key) != value}
+            if override:
+                designs["joints"][joint] = override
+            else:
+                designs["joints"].pop(joint, None)
+            what = "{} (as it differs from {})".format(joint, family["name"])
+        else:
+            designs["families"][family["name"]] = dict(values, joint=self.spec.name)
+            what = family["name"]
+        self.draft = json.loads(json.dumps(designs))  # as it would read back
+        sent = self._sent()
+        self._show_unsent()
+        if not sent:
+            self.family_status.text = "Changed <b>{}</b> at {}: <b>Send to Grasshopper</b> to build it.".format(what, time.strftime("%H:%M:%S"))
 
     def on_sections(self, sections):
         """Offers the sections read from the file besides the presets, and shows the one that changed or is new, if
@@ -1319,14 +1746,12 @@ class JointExplorer(object):
             named[unique] = points
         changed = [name for name, points in named.items() if self.file_sections.get(name) != points]
         self.file_sections = named
-        SECTION.choices = list(SECTIONS) + ([None] + list(named) if named else [])
-        SECTION.mapping = dict(SECTIONS, **named)
+        self._offer_sections()
         SECTION.default = next(iter(named), "Rectangle")
         self.section_note = "{} section(s) from <b>{}</b>, read at {}".format(len(named), self.section_file.name, time.strftime("%H:%M:%S"))
         if self.spec is None or SECTION not in self.spec.params:
             return  # picked up when the rotational lap is selected
         widget = self.param_widgets[SECTION.name]
-        widget.set_items([(choice_, choice_) for choice_ in SECTION.choices])
         current = self.joint_values[SECTION.name]
         target = changed[0] if changed else (None if current in SECTION.mapping else SECTION.default)
         if target is not None:
@@ -1347,13 +1772,36 @@ class JointExplorer(object):
             return
         points = SECTION.mapping.get(self.joint_values.get(SECTION.name))
         note = self.section_note or "Draw your own in Rhino: start the explorer with <tt>--sections &lt;file&gt;</tt>."
-        through = []
-        if isinstance(self.joint, XRotationalLapJoint) and self.joint.extended:
-            # as the joint splits the section
-            stretches, flags = self.joint._split_section()
-            through = [(stretch[0], stretch[1]) for stretch, flag in zip(stretches, flags) if flag]
-            note = "Hatched: the outer segments, through the female beam.<br>" + note
-        self.section_preview.show(points, failed, note, through)
+        through, floor = [], None
+        if isinstance(self.joint, XRotationalLapJoint):
+            if self.joint.extended:
+                # as the joint splits the section
+                stretches, flags = self.joint._split_section()
+                through = [(stretch[0], stretch[1]) for stretch, flag in zip(stretches, flags) if flag]
+                note = "Hatched: the outer segments, through the female beam.<br>" + note
+            laid = section_on_floor(self.joint)
+            if laid:
+                points, floor = laid
+                note = self._angles_note(wall_angles(self.joint)) + self._widths_note() + note
+        self.section_preview.show(points, failed, note, through, floor)
+
+    def _widths_note(self):
+        """A line on how far the sides of a section keeping its angles had to be moved to fit between the walls."""
+        if not self.joint.keep_angles or not self.joint.section:
+            return ""
+        drawn, room = section_widths(self.joint)
+        if abs(drawn - room) < 0.5:
+            return "As wide as drawn: {:.1f} mm.<br>".format(room)
+        return "Room for {:.1f} mm, drawn {:.1f} mm wide: its two sides moved {} by {:.1f} mm.<br>".format(room, drawn, "together" if room < drawn else "apart", abs(drawn - room))
+
+    @staticmethod
+    def _angles_note(pairs):
+        """A line on the angles of the slanting walls, as drawn and as they come out."""
+        if not pairs:
+            return ""
+        texts = ["{:.1f}\u00b0".format(cut) if abs(cut - drawn) < 0.15 else "<b>{:.1f}\u00b0</b> (drawn {:.1f}\u00b0)".format(cut, drawn) for drawn, cut in pairs]
+        kept = all(abs(cut - drawn) < 0.15 for drawn, cut in pairs)
+        return "Slanting walls: {}{}.<br>".format(", ".join(texts), ", as drawn" if kept else "; tick <i>Keep the section's angles</i> to keep them")
 
     def on_explode(self, component, value):
         for obj, motion in self.objects:
@@ -1700,8 +2148,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Pick a joint type and play with its design parameters.")
     parser.add_argument("joint", nargs="?", help='the joint to start with, as named in the dropdown, e.g. "X-Rotational Lap"')
     parser.add_argument("--sections", help="a JSON file of sections for the rotational lap, watched for changes")
+    parser.add_argument("--designs", help="a folder with families.json, whose joint families to design, saved to designs.json there")
+    parser.add_argument("--return-to", type=int, help="the process id of the Rhino whose Grasshopper window 'Send to Grasshopper' brings forward")
     arguments = parser.parse_args()
-    joint = arguments.joint or ("X-Rotational Lap" if arguments.sections else "T-Dovetail")
+    joint = arguments.joint or ("X-Rotational Lap" if arguments.sections or arguments.designs else "T-Dovetail")
 
-    explorer = JointExplorer(viewer, joint, sections_path=arguments.sections)
+    explorer = JointExplorer(viewer, joint, sections_path=arguments.sections, designs_path=arguments.designs, return_to=arguments.return_to)
     viewer.show()
