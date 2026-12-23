@@ -87,15 +87,34 @@ def _difference(a, b, tolerance):
 
 
 def _difference_with_smaller(a, b):
-    """The pieces of `a` minus `b` made smaller by next to nothing, or None unless they lack what `a` and `b` share."""
-    shared = sum(piece.GetVolume() for piece in rg.Brep.CreateBooleanIntersection([a], [b], BOOLEAN_TOLERANCE) or [])
+    """The pieces of `a` minus `b` made smaller by next to nothing, or None unless they lack what `a` and `b` share.
+
+    Where Rhino fails to tell what they share, as it can for the same reason as the difference, `a` and the smaller `b`
+    are asked instead; and where that fails too, two differences have to lack the same.
+
+    """
+    shared, lacking = _shared(a, b), None
     for shrinkage in SHRINKAGES:
         smaller = b.DuplicateBrep()
         smaller.Transform(rg.Transform.Scale(b.GetBoundingBox(True).Center, shrinkage))
         results = _difference(a, smaller, BOOLEAN_TOLERANCE)
-        if results and abs(a.GetVolume() - sum(result.GetVolume() for result in results) - shared) < 0.01 * shared:
+        if not results:
+            continue
+        removed = a.GetVolume() - sum(result.GetVolume() for result in results)
+        expected = shared if shared is not None else _shared(a, smaller)
+        if expected is None:
+            expected, lacking = lacking, removed
+        if expected and abs(removed - expected) < 0.01 * expected:
             return results
     return None
+
+
+def _shared(a, b):
+    """The volume two solids share, or None where Rhino cannot make their intersection."""
+    pieces = rg.Brep.CreateBooleanIntersection([a], [b], BOOLEAN_TOLERANCE)
+    if pieces is None or any(not piece.IsSolid or not piece.IsValid for piece in pieces):
+        return None
+    return sum(piece.GetVolume() for piece in pieces)
 
 
 def _counts(native_brep):
