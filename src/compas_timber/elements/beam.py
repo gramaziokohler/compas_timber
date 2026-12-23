@@ -15,6 +15,7 @@ from compas_brep import Brep
 from compas_timber.base import TimberElement
 from compas_timber.base import clear_element_cache
 from compas_timber.errors import FeatureApplicationError
+from compas_timber.geometry import brep_with_merged_faces
 from compas_timber.utils import intersection_line_plane_param
 
 
@@ -166,11 +167,15 @@ class Beam(TimberElement):
         """
         geometry = Brep.from_box(self.blank.transformed(self.transformation_to_local()))
         if include_features:
+            cut = False
             for feature in self.features:
                 try:
                     geometry = feature.apply(geometry, self)
+                    cut = True
                 except FeatureApplicationError as error:
                     self.debug_info.append(error)
+            if cut:
+                geometry = brep_with_merged_faces(geometry)
         return geometry
 
     def compute_aabb(self, inflate=0.0):

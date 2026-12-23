@@ -9,6 +9,9 @@ from compas.geometry import Vector
 from compas.tolerance import TOL
 from compas_brep import Brep
 from compas_brep import NurbsSurface
+from compas_brep.errors import BrepError
+
+from compas_timber.geometry import brep_from_extruded_face
 
 from .btlx import AttributeSpec
 from .btlx import BTLxWriter
@@ -227,8 +230,8 @@ class FreeSurface(ParametricProcessing):
         The figure shows the machining above and the material below a surface which has U and V in the direction of X and Y of the view on the reference side.
         It does not say if a surface with the opposite orientation flips this, so the machining is always on the side of the reference side.
 
-        A Brep backend which cannot extrude a NURBS face (the Rhino backend of compas_brep extrudes curves only) gets the
-        surface in ``TESSELLATION_COUNT`` planar pieces per curved direction instead, its outline extruded as well.
+        A Brep backend which cannot extrude the NURBS face gets the surface in ``TESSELLATION_COUNT`` planar pieces per
+        curved direction instead, its outline extruded as well.
 
         Parameters
         ----------
@@ -241,14 +244,16 @@ class FreeSurface(ParametricProcessing):
             The volumes, in model coordinates.
 
         """
-        height = max(element.width, element.height, element.blank_length) + max(abs(point.z) for point in self.surface.points)
+        # as high as it takes to clear the reference side, and not the element's length as well: a sliver metres high over
+        # a cut a few centimetres deep makes OpenCASCADE's booleans fail, or leave a solid which is not valid
+        height = max(element.width, element.height) + max(abs(point.z) for point in self.surface.points)
         surface = self.surface.to_surface()
         try:
-            volume = Brep.from_extrusion(Brep.from_surface(surface).faces[0], Vector(0.0, 0.0, height))
-        except (TypeError, NotImplementedError, ValueError, RuntimeError, AttributeError):
+            volume = brep_from_extruded_face(Brep.from_surface(surface), Vector(0.0, 0.0, height))
+        except (TypeError, NotImplementedError, ValueError, RuntimeError, AttributeError, BrepError):
             volume = _tessellated_volume(surface, max(point.z for point in self.surface.points) + height, self.TESSELLATION_COUNT)
-        if TOL.is_negative(volume.volume):
-            volume.flip()
+            if TOL.is_negative(volume.volume):
+                volume.flip()
         return [volume.transformed(Transformation.from_frame(element.ref_sides[self.ref_side_index]))]
 
 

@@ -465,6 +465,7 @@ def test_geometry_with_features(beam, mocker):
     """Test geometry applies features when requested."""
     # Mock the geometry creation but not the feature application
     mocker.patch("compas_timber.elements.beam.Brep.from_box", return_value=mocker.Mock(spec=Brep))
+    merge = mocker.patch("compas_timber.elements.beam.brep_with_merged_faces")
 
     mock_feature = JackRafterCut(is_joinery=False)
     mock_feature.apply = mocker.Mock(wraps=mock_feature.apply)
@@ -475,6 +476,8 @@ def test_geometry_with_features(beam, mocker):
 
     # Check that apply was called for this feature
     mock_feature.apply.assert_called()
+    # and the faces of the cut geometry merged once
+    merge.assert_called_once()
 
 
 def test_add_feature_with_list_does_not_nest(beam):

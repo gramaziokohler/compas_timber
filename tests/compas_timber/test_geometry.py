@@ -12,12 +12,16 @@ from compas.tolerance import TOL
 
 from compas_brep import Brep
 
+from compas_timber.geometry import brep_difference
 from compas_timber.geometry import brep_difference_first
 from compas_timber.geometry import brep_edge_indices_not_parallel_to_plane
 from compas_timber.geometry import brep_from_box_with_rounded_corners
+from compas_timber.geometry import brep_from_extruded_face
 from compas_timber.geometry import brep_from_outlines
 from compas_timber.geometry import brep_intersection_first
 from compas_timber.geometry import brep_union_first
+from compas_timber.geometry import brep_with_merged_faces
+from compas_timber.geometry import rounded_brep_from_outlines
 
 
 def _rectangle(z, width=10, height=5):
@@ -250,6 +254,28 @@ def test_brep_difference_first_returns_a_single_solid():
 
 
 @pytest.mark.requires_occ
+def test_brep_with_merged_faces_makes_faces_in_one_plane_one():
+    # two cuts side by side from the top, equally deep, leave a floor and a wall behind it in two pieces each
+    box = Brep.from_box(Box(100.0, 40.0, 40.0))
+    for x in (-10.0, 10.0):
+        box = brep_difference_first(box, Brep.from_box(Box(20.0, 20.0, 20.0, Frame(Point(x, 10.0, 10.0), Vector.Xaxis(), Vector.Yaxis()))))
+
+    merged = brep_with_merged_faces(box)
+
+    assert len(merged.faces) < len(box.faces)
+    assert len(merged.faces) == 6 + 4  # the box's own, the notch's floor, wall and two ends
+    assert merged.is_valid
+    assert merged.volume == pytest.approx(box.volume)
+
+
+@pytest.mark.requires_occ
+def test_brep_with_merged_faces_leaves_a_box_as_it_is():
+    box = Brep.from_box(Box(100.0, 40.0, 40.0))
+
+    assert len(brep_with_merged_faces(box).faces) == 6
+
+
+@pytest.mark.requires_occ
 def test_brep_difference_first_returns_one_piece_when_subtraction_splits():
     box = _box_brep(10, 10, 10)
     slab = _box_brep(2, 20, 20)  # cuts the box into two disconnected halves
@@ -376,3 +402,34 @@ def test_brep_from_outlines_with_a_repeated_point():
     brep = brep_from_outlines(outline_a, outline_b)
 
     assert brep.volume == pytest.approx(500.0)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("height", [30.0, -30.0])
+def test_brep_from_extruded_face_faces_outwards_whichever_way_it_goes(height):
+    face = Brep.from_polygons([Polygon([[0, 0, 0], [100, 0, 0], [100, 50, 0], [0, 50, 0]])])
+
+    solid = brep_from_extruded_face(face, Vector(0, 0, height))
+
+    assert solid.is_solid
+    assert TOL.is_close(solid.volume, 100 * 50 * 30)
+
+
+@pytest.mark.requires_occ
+def test_brep_difference_returns_every_piece():
+    bar = Brep.from_box(Box(100, 10, 10))
+    slice_ = Brep.from_box(Box(20, 20, 20, frame=Frame([10, 0, 0], [1, 0, 0], [0, 1, 0])))
+
+    pieces = brep_difference(bar, slice_)
+
+    assert sorted(round(piece.volume) for piece in pieces) == [3000, 5000]
+
+
+@pytest.mark.requires_occ
+def test_rounded_brep_from_outlines_bounds_the_same_solid():
+    arc = [[50 * math.cos(math.radians(a)), 50 * math.sin(math.radians(a)), 0] for a in range(0, 181, 5)]
+    outline = Polyline(arc + [arc[0]])
+    top = outline.translated([0, 0, 40])
+
+    # with a backend which makes one curved face of the arc, the solid is a little larger than with flat pieces
+    assert TOL.is_close(rounded_brep_from_outlines(outline, top).volume, brep_from_outlines(outline, top).volume, rtol=2e-3)

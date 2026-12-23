@@ -20,6 +20,19 @@ from scipy.spatial import KDTree as _ScipyKDTree
 
 from compas_timber.utils import is_polyline_clockwise
 
+try:
+    from compas_timber.rhino import breps as _rhino_breps
+except ImportError:  # not in Rhino: the backend of compas_brep does it all
+    _rhino_breps = None
+
+try:
+    from compas_brep.backend.occ.conversion import brep_to_occ
+    from compas_brep.backend.occ.conversion import occ_to_brep
+    from OCP.BRepCheck import BRepCheck_Analyzer
+    from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+except ImportError:  # not OpenCascade
+    ShapeUpgrade_UnifySameDomain = None
+
 
 # TODO: perhaps this should be the canonical implementation of KDTree in core, scipy is already a dependency anyways.
 class KDTree:
@@ -269,6 +282,51 @@ def brep_from_outlines(outline_a: Polyline, outline_b: Polyline, normal: Optiona
     return Brep.from_polygons(polygons)
 
 
+def rounded_brep_from_outlines(outline_a: Polyline, outline_b: Polyline) -> Brep:
+    """Create a solid brep from two closed outlines whose runs of short pieces stand for arcs.
+
+    In Rhino each such run makes one curved side face, which is both truer and much quicker to cut with than a flat face
+    per piece. Elsewhere, and where the outlines have no such runs, this is :func:`brep_from_outlines`.
+
+    Parameters
+    ----------
+    outline_a :
+        The first closed outline.
+    outline_b :
+        The second closed outline.
+
+    Returns
+    -------
+        A Brep representing the solid defined by the two outlines.
+
+    """
+    solid = _rhino_breps.rounded_solid(outline_a, outline_b) if _rhino_breps else None
+    return solid if solid is not None else brep_from_outlines(outline_a, outline_b)
+
+
+def brep_from_extruded_face(brep: Brep, vector: Vector) -> Brep:
+    """Create the solid between a face and the same face moved by a vector.
+
+    Parameters
+    ----------
+    brep :
+        A Brep of one face, planar or not.
+    vector :
+        The direction and distance to extrude the face by.
+
+    Returns
+    -------
+        The solid, facing outwards.
+
+    """
+    if _rhino_breps:  # the Rhino backend of compas_brep extrudes curves only
+        return _rhino_breps.extruded_face(brep, vector)
+    solid = Brep.from_extrusion(brep.faces[0], vector)
+    if TOL.is_negative(solid.volume):
+        solid.flip()
+    return solid
+
+
 def brep_edge_indices_along(brep: Brep, direction: Vector) -> List[int]:
     """Returns the indices of the edges of a Brep which are parallel to a direction.
 
@@ -304,6 +362,26 @@ def _first_solid(results: List[Brep], operation: str) -> Brep:
     return results[0]
 
 
+def brep_difference(brep_a: Brep, brep_b: Brep) -> List[Brep]:
+    """Subtracts `brep_b` from `brep_a` and returns all resulting pieces.
+
+    Parameters
+    ----------
+    brep_a :
+        The Brep to subtract from.
+    brep_b :
+        The Brep to subtract.
+
+    Returns
+    -------
+        A Brep per piece, none if nothing is left of `brep_a`.
+
+    """
+    if _rhino_breps:  # at a tolerance which suits curved faces
+        return _rhino_breps.boolean_difference(brep_a, brep_b)
+    return Brep.from_boolean_difference(brep_a, brep_b)
+
+
 def brep_difference_first(brep_a: Brep, brep_b: Brep) -> Brep:
     """Subtracts `brep_b` from `brep_a` and returns the first resulting piece.
 
@@ -324,7 +402,36 @@ def brep_difference_first(brep_a: Brep, brep_b: Brep) -> Brep:
         If nothing is left of `brep_a` after the subtraction.
 
     """
-    return _first_solid(Brep.from_boolean_difference(brep_a, brep_b), "difference")
+    return _first_solid(brep_difference(brep_a, brep_b), "difference")
+
+
+def brep_with_merged_faces(brep: Brep) -> Brep:
+    """Merges the faces of a solid which lie in one plane, next to each other, into one.
+
+    Several cuts which end in the same plane leave one face there in pieces, one per cut.
+
+    Parameters
+    ----------
+    brep :
+        The solid.
+
+    Returns
+    -------
+        The solid with the faces merged, or `brep` if there are none to merge, or if the solid would not survive it.
+
+    """
+    if _rhino_breps:
+        return _rhino_breps.merged_faces(brep)
+    if ShapeUpgrade_UnifySameDomain is None:
+        return brep
+    merger = ShapeUpgrade_UnifySameDomain(brep_to_occ(brep), True, True, False)
+    merger.SetLinearTolerance(1e-6)
+    merger.SetAngularTolerance(1e-6)
+    merger.Build()
+    shape = merger.Shape()
+    if shape is None or shape.IsNull() or not BRepCheck_Analyzer(shape).IsValid():
+        return brep
+    return occ_to_brep(shape)
 
 
 def brep_union_first(brep_a: Brep, *breps: Brep) -> Brep:

@@ -123,3 +123,41 @@ def test_a_backend_which_cannot_extrude_the_surface_removes_about_as_much(beam, 
     # the arc in 32 chords, which leave out a little of the quarter disc
     assert removed == pytest.approx(math.pi * RADIUS**2 / 4.0 * 100.0, rel=2e-3)
     assert removed < math.pi * RADIUS**2 / 4.0 * 100.0
+
+
+@pytest.mark.requires_occ
+def test_the_volume_is_as_high_however_long_the_element(beam, patch):
+    # a volume as high as the beam is long, over a cut 50 deep, makes booleans fail
+    long_beam = Beam.from_centerline(Line(Point(0, 0, 0), Point(6000, 0, 0)), width=100, height=100)
+    processing = FreeSurface(surface=patch, ref_side_index=0)
+
+    (volume,), (long_volume,) = processing.volumes_from_params_and_element(beam), processing.volumes_from_params_and_element(long_beam)
+
+    assert long_volume.volume == pytest.approx(volume.volume, rel=1e-9)
+
+
+@pytest.mark.requires_occ
+def test_the_volume_of_what_is_left_is_only_asked_for_where_there_are_several_pieces(beam, patch, monkeypatch):
+    # in Rhino it takes longer than the cut itself
+    from compas_timber.fabrication import btlx
+
+    class Piece(object):
+        asked = 0
+
+        def __init__(self, volume):
+            self._volume = volume
+
+        @property
+        def volume(self):
+            Piece.asked += 1
+            return self._volume
+
+    processing = FreeSurface(surface=patch, ref_side_index=0)
+    only, small, large = Piece(1.0), Piece(2.0), Piece(3.0)
+
+    monkeypatch.setattr(btlx, "brep_difference", lambda geometry, volume: [only])
+    assert processing.apply(None, beam) is only
+    assert Piece.asked == 0
+
+    monkeypatch.setattr(btlx, "brep_difference", lambda geometry, volume: [small, large])
+    assert processing.apply(None, beam) is large

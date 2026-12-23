@@ -38,8 +38,11 @@ from compas_brep.errors import BrepError
 import compas_timber
 from compas_timber.errors import BTLxProcessingError
 from compas_timber.errors import FeatureApplicationError
+from compas_timber.geometry import brep_difference
+from compas_timber.geometry import brep_from_extruded_face
 from compas_timber.geometry import brep_from_outlines
 from compas_timber.geometry import oriented_polyhedron
+from compas_timber.geometry import rounded_brep_from_outlines
 from compas_timber.utils import correct_polyline_direction
 
 
@@ -695,6 +698,27 @@ class BTLxPart(BTLxGenericPart):
         indexed_face_set.append(ET.Element("Coordinate", {"point": self.shape_strings[1]}))
         return shape
 
+    SHAPE_CELL = 1.0  # the size of the grid cells the shape's points are sorted into: more than their tolerance
+
+    @classmethod
+    def _cell(cls, point):
+        return tuple(int(math.floor(value / cls.SHAPE_CELL)) for value in point)
+
+    @classmethod
+    def _find_point(cls, point, points, cells):
+        """The index of the first of `points` equal to `point` (within the tolerance, as `points.index(point)`), or
+        None; looking only at those in the cells around it, as the shape of a part with many vertices took minutes
+        with `in` and `index`, which compare it with all of them."""
+        x, y, z = cls._cell(point)
+        found = None
+        for i in (x - 1, x, x + 1):
+            for j in (y - 1, y, y + 1):
+                for k in (z - 1, z, z + 1):
+                    for index in cells.get((i, j, k), ()):
+                        if (found is None or index < found) and points[index] == point:
+                            found = index
+        return found
+
     @property
     def shape_strings(self):
         """Generates the shape strings for the BTLxPart. Only works in environments where the element.geometry Brep is available.
@@ -707,6 +731,7 @@ class BTLxPart(BTLxGenericPart):
 
         if not self._shape_strings:
             brep_vertex_points = []
+            brep_vertex_cells = {}  # the indices of the points, by the cell of a coarse grid they lie in
             brep_indices = []
             scaled_geometry = self.element.geometry.scaled(self._scale_factor)
             for face in scaled_geometry.faces:
@@ -731,26 +756,28 @@ class BTLxPart(BTLxGenericPart):
                     # only now: a face with fewer corners, such as a sliver without area which a boolean operation can
                     # leave between faces lying on one another, has no frame.
                     # not `face.surface.frame_at()`: a planar face's surface is a Plane, which has none.
-                    frame = face.frame_at()
+                    try:
+                        frame = face.frame_at()
+                    except ValueError:  # a sliver whose corners, but for fewer than three, coincide: left out as well
+                        continue
                     pts = correct_polyline_direction(pts, frame.normal)
                     for pt in pts:
-                        if pt in brep_vertex_points:
-                            brep_indices.append(brep_vertex_points.index(pt))
-                        else:
-                            brep_indices.append(len(brep_vertex_points))
+                        index = self._find_point(pt, brep_vertex_points, brep_vertex_cells)
+                        if index is None:
+                            index = len(brep_vertex_points)
                             brep_vertex_points.append(pt)
+                            brep_vertex_cells.setdefault(self._cell(pt), []).append(index)
+                        brep_indices.append(index)
                     brep_indices.append(-1)
 
-            brep_indices_string = ""
-            for index in brep_indices:
-                brep_indices_string += str(index) + " "
+            brep_indices_string = "".join(str(index) + " " for index in brep_indices)
 
-            brep_vertices_string = ""
+            xform = Transformation.from_frame_to_frame(self.frame, Frame((0, 0, 0), (1, 0, 0), (0, 1, 0)))
+            strings = []
             for point in brep_vertex_points:
-                xform = Transformation.from_frame_to_frame(self.frame, Frame((0, 0, 0), (1, 0, 0), (0, 1, 0)))
                 point.transform(xform)
-                brep_vertices_string += "{:.{prec}f} {:.{prec}f} {:.{prec}f} ".format(point.x, point.y, point.z, prec=3)
-                brep_vertices_string = brep_vertices_string.replace("-", "")
+                strings.append("{:.{prec}f} {:.{prec}f} {:.{prec}f} ".format(point.x, point.y, point.z, prec=3))
+            brep_vertices_string = "".join(strings).replace("-", "")
 
             self._shape_strings = [brep_indices_string, brep_vertices_string]
         return self._shape_strings
@@ -1172,8 +1199,10 @@ class ParametricProcessing(BTLxProcessing):
                 volume = Brep.from_mesh(oriented_polyhedron(volume).to_mesh())
             local_volume = volume.transformed(element.transformation_to_local())
             try:
-                # a removal can split the element, which is one solid, so its largest piece is what remains of it
-                geometry = max(Brep.from_boolean_difference(geometry, local_volume), key=lambda piece: piece.volume)
+                pieces = brep_difference(geometry, local_volume)
+                # a removal can split the element, which is one solid, so its largest piece is what remains of it. Where
+                # there is one piece its volume is not asked for: in Rhino that took longer than the boolean itself
+                geometry = pieces[0] if len(pieces) == 1 else max(pieces, key=lambda piece: piece.volume)
             except Exception as ex:
                 raise FeatureApplicationError(volume, geometry.transformed(element.modeltransformation), "Failed to subtract the {} volume: {}".format(self.PROCESSING_NAME, ex))
 
@@ -1673,17 +1702,26 @@ class DualContour(Data):
         The associated contour of the dual contour. Must have same number of segments as `principal_contour`.
     depth_bounded : bool
         If True, the depth is bounded.
+    rounded : bool, optional
+        If True, the runs of short pieces in the contours stand for arcs, and the geometry has one curved face for each
+        where the Brep backend can make it. It makes no difference to the BTLx output. Defaults to False.
     """
 
-    def __init__(self, principal_contour, associated_contour, depth_bounded=None):
+    def __init__(self, principal_contour, associated_contour, depth_bounded=None, rounded=False):
         super(DualContour, self).__init__()
         self.principal_contour = principal_contour
         self.associated_contour = associated_contour
         self.depth_bounded = depth_bounded
+        self.rounded = rounded
 
     @property
     def __data__(self):
-        return {"principal_contour": self.principal_contour, "associated_contour": self.associated_contour, "depth_bounded": self.depth_bounded}
+        return {
+            "principal_contour": self.principal_contour,
+            "associated_contour": self.associated_contour,
+            "depth_bounded": self.depth_bounded,
+            "rounded": self.rounded,
+        }
 
     def scale(self, factor):
         """Scale the dual contour by a given factor.
@@ -1743,7 +1781,8 @@ class DualContour(Data):
                     moved.append(point + along * (0.001 * sign / reach))
             pline_a.append(moved[0])
             pline_b.append(moved[1])
-        return brep_from_outlines(Polyline(pline_a), Polyline(pline_b))
+        make_brep = rounded_brep_from_outlines if self.rounded else brep_from_outlines
+        return make_brep(Polyline(pline_a), Polyline(pline_b))
 
 
 BTLxWriter.register_type_serializer(DualContour.__name__, dual_contour_to_xml)
@@ -2106,11 +2145,9 @@ class NurbsContour(Data):
         face.translate([0, 0, 0.001])
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", message="cap_ends parameter is not implemented")
-            solid = Brep.from_extrusion(face.faces[0], Vector(0, 0, -self.depth - 0.002))
+            solid = brep_from_extruded_face(face, Vector(0, 0, -self.depth - 0.002))
         if not solid.is_solid:
             raise ValueError("The contour doesn't bound one face.")
-        if TOL.is_negative(solid.volume):
-            solid.flip()
         return solid
 
     def scale(self, factor: float) -> None:
