@@ -1,8 +1,8 @@
 # Rotational Joints in Your Own Workflow
 
 `XRotationalLapJoint` (two beams crossing) and `TRotationalTenonMortiseJoint` (a beam ending at the side of another) are
-joints like all others in COMPAS Timber. The Joint Explorer is a convenience for finding their parameters, nothing
-depends on it: set them in your own script, in Grasshopper or anywhere else.
+joints like all others in COMPAS Timber. The [Joint Explorer](t_rotational_tenon_mortise.md#joint-explorer) is a
+convenience for finding their parameters, nothing depends on it: set them in your own script, in Grasshopper or anywhere else.
 
 ## Getting them
 
@@ -75,6 +75,13 @@ gives Breps, the axis each beam turns about, a report and a BTLx file.
    outputs `geometry`, `axes` and `report`. All inputs are optional: without any, the script makes a small frame.
 
 Restart Rhino when it has loaded another version of `compas_timber` before.
+
+## A whole workflow in Grasshopper
+
+[`examples/Grasshopper/timber_grid`](https://github.com/gramaziokohler/compas_timber/tree/rotational-joints/examples/Grasshopper/timber_grid)
+goes from centerlines to CNC toolpaths, around Timber Design's own components. The Joint Explorer is the joint designer
+there: it opens from Grasshopper with the joints of the structure, and sends its joints back. Its README tells what you need
+and how to use it, step by step.
 
 ## What to know about them
 

@@ -179,3 +179,7 @@ Pick "T-Rotational Tenon Mortise" from the dropdown in the side dock, then:
   swings the main beam out about the axis instead of pulling it apart.
 * **Copy code:** puts a script which rebuilds what is on screen, with all its parameters, on the clipboard. Paste it
   into your design to start from there.
+
+To design the joints of a whole structure with it, in a loop with Grasshopper, see the example
+[`examples/Grasshopper/timber_grid`](https://github.com/gramaziokohler/compas_timber/tree/rotational-joints/examples/Grasshopper/timber_grid).
+There, "Send to Grasshopper" gives the joints back to the definition.
