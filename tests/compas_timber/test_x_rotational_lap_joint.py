@@ -867,6 +867,34 @@ def test_data_roundtrip_keeps_extended_and_the_segments(extended_tapered):
     assert not copy.process_joinery()
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {},
+        {"section": CHEVRON, "extended": True, "segments": [1.0, 2.0, 1.0], "taper_angle": TAPER, "rotation_radius": 120.0, "keep_angles": False},
+        {"section": CHEVRON, "angle": 10.0, "cut_plane_bias": 0.6, "flip_lap_side": True, "flip_axis": True, "keep_angles": True},
+    ],
+)
+def test_protobuf_roundtrip(parameters):
+    import compas_timber.proto.conversions  # noqa: F401
+    from compas_pb import pb_dump_bts
+    from compas_pb import pb_load_bts
+
+    model = TimberModel(tolerance=Tolerance(unit="MM"))
+    female = Beam.from_centerline(Line(Point(-500, 0, 0), Point(500, 0, 0)), width=SIZE, height=SIZE)
+    male = Beam.from_centerline(Line(Point(0, -500, 0), Point(0, 500, 0)), width=SIZE, height=SIZE)
+    model.add_element(female)
+    model.add_element(male)
+    joint = XRotationalLapJoint.create(model, male, female, **parameters)
+
+    copy = pb_load_bts(pb_dump_bts(model))
+    other = list(copy.joints)[0]
+
+    assert type(other) is XRotationalLapJoint
+    assert json.loads(json_dumps(other, minimal=True)) == json.loads(json_dumps(joint, minimal=True))
+    assert not copy.process_joinery()
+
+
 ########################################################################
 # Geometry
 ########################################################################

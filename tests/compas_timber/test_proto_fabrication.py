@@ -15,6 +15,7 @@ from compas_timber.elements import Beam
 from compas_timber.fabrication import BTLxFromGeometryDefinition
 from compas_timber.fabrication import Contour
 from compas_timber.fabrication import DoubleCut
+from compas_timber.fabrication import DualContour
 from compas_timber.fabrication import Drilling
 from compas_timber.fabrication import FreeContour
 from compas_timber.fabrication import JackRafterCut
@@ -105,6 +106,14 @@ def test_free_contour_with_contour_roundtrip():
     other = assert_lossless(FreeContour(Contour(polyline, depth=10.0)))
     assert isinstance(other.contour_param_object, Contour)
     assert other.contour_param_object.depth == 10.0
+
+
+@pytest.mark.parametrize("rounded", [True, False])
+def test_dual_contour_roundtrip_keeps_whether_it_is_rounded(rounded):
+    square = Polyline([[0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0], [0, 0, 0]])
+    contour = DualContour(square, square.translated([0, 0, -10]), rounded=rounded)
+
+    assert pb_load_bts(pb_dump_bts(contour)).rounded is rounded
 
 
 def test_contour_roundtrip():

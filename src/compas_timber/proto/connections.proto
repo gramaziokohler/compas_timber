@@ -400,6 +400,24 @@ message XNotchJointData {
   repeated GuidRef element_guids = 12;
 }
 
+message XRotationalLapJointData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional int32 topology = 10;
+  optional compas_pb.data.PointData location = 11;
+  repeated GuidRef element_guids = 12;
+  optional double rotation_radius = 13;
+  optional double angle = 14;
+  optional double cut_plane_bias = 15;
+  optional bool flip_lap_side = 16;
+  optional bool flip_axis = 17;
+  optional PlanarPointList section = 18;
+  optional double taper_angle = 19;
+  optional bool extended = 20;
+  optional NumberList segments = 21;
+  optional bool keep_angles = 22;
+}
+
 message YButtJointData {
   GuidRef guid = 1;
   optional string name = 2;
@@ -441,5 +459,6 @@ message JointData {
     XNotchJointData x_notch_joint = 27;
     YButtJointData y_butt_joint = 28;
     TRotationalTenonMortiseJointData t_rotational_tenon_mortise_joint = 29;
+    XRotationalLapJointData x_rotational_lap_joint = 30;
   }
 }

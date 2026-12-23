@@ -32,6 +32,7 @@ message DualContourData {
   compas_pb.data.PolylineData principal_contour = 10;
   compas_pb.data.PolylineData associated_contour = 11;
   optional bool depth_bounded = 12;
+  optional bool rounded = 13;
 }
 
 message JackRafterCutData {

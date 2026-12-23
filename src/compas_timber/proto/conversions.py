@@ -184,10 +184,29 @@ def _pointlist_from_pb(msg):
     return [Point(*flat[i : i + 3]) for i in range(0, len(flat), 3)]
 
 
+def _planar_pointlist_to_pb(points):
+    return common_pb2.PlanarPointList(coordinates=[coordinate for point in points for coordinate in (point[0], point[1])])
+
+
+def _planar_pointlist_from_pb(msg):
+    flat = list(msg.coordinates)
+    return [flat[i : i + 2] for i in range(0, len(flat), 2)]
+
+
+def _numberlist_to_pb(values):
+    return common_pb2.NumberList(values=values)
+
+
+def _numberlist_from_pb(msg):
+    return list(msg.values)
+
+
 # message full_name -> (to_pb, from_pb) for values that are plain python rather
 # than compas Data objects, so the generic codec below can handle them too.
 _STRUCTS = {
     "compas_timber.proto.PointList": (_pointlist_to_pb, _pointlist_from_pb),
+    "compas_timber.proto.PlanarPointList": (_planar_pointlist_to_pb, _planar_pointlist_from_pb),
+    "compas_timber.proto.NumberList": (_numberlist_to_pb, _numberlist_from_pb),
 }
 
 
