@@ -87,7 +87,6 @@ from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import Point
-from compas.geometry import Sphere
 from compas.geometry import Vector
 from compas.scene import register
 from compas.scene import register_scene_objects
@@ -149,6 +148,8 @@ from compas_timber.elements import Beam
 from compas_timber.errors import BeamJoiningError
 from compas_timber.fabrication import StepShapeType
 from compas_timber.fabrication import TenonShapeType
+from compas_timber.fasteners import BallNodeFastenerParameters
+from compas_timber.fasteners import FastenerPart
 from compas_timber.model import TimberModel
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # the insertion rules beside this file
@@ -370,10 +371,13 @@ class JointSpec(object):
     insertion : callable, optional
         One of the insertion rules above, used to explode the joint. Without one, the beams move apart along their
         own axes.
+    parameters : type, optional
+        The class of the object the joint takes its parameters in, as its argument `parameters`, where it does not take
+        them as arguments of their own.
 
     """
 
-    def __init__(self, name, cls, topology, params=(), beams=None, roles=("main_beam", "cross_beam"), insertion=None):
+    def __init__(self, name, cls, topology, params=(), beams=None, roles=("main_beam", "cross_beam"), insertion=None, parameters=None):
         self.name = name
         self.cls = cls
         self.topology = topology
@@ -381,6 +385,7 @@ class JointSpec(object):
         self.beams = beams or {}
         self.roles = roles
         self.insertion = insertion
+        self.parameters = parameters
 
     @property
     def description(self):
@@ -462,7 +467,19 @@ JOINTS = [
         insertion=apart_from_the_scarf,
     ),
     JointSpec("Y-Butt", YButtJoint, "Y", [MILL_DEPTH], roles=("main_beam", "cross_beam_a", "cross_beam_b")),
-    JointSpec("Y-Ball Node", BallNodeJoint, "Y", [length("ball_diameter", "Ball diameter", 300.0, minimum=20.0)], roles=("beam_1", "beam_2", "beam_3")),
+    JointSpec(
+        "Y-Ball Node",
+        BallNodeJoint,
+        "Y",
+        [
+            length("ball_diameter", "Ball diameter", 300.0, minimum=20.0, default=80.0),
+            length("rods_length", "Rods length", 300.0, minimum=10.0, default=100.0),
+            length("plate_thickness", "Plate thickness", 40.0, minimum=2.0, default=10.0),
+            length("plate_depth", "Plate depth", 300.0, minimum=10.0, default=100.0),
+        ],
+        roles=("beam_1", "beam_2", "beam_3"),
+        parameters=BallNodeFastenerParameters,
+    ),
 ]
 
 # ==========================================================================
@@ -1849,7 +1866,10 @@ class JointExplorer(object):
         errors = []
         self.joint = None
         try:
-            self.joint = self.spec.cls.create(self.model, *beams, **self.joint_kwargs())
+            kwargs = self.joint_kwargs()
+            if self.spec.parameters:
+                kwargs = {"parameters": self.spec.parameters(**kwargs)}
+            self.joint = self.spec.cls.create(self.model, *beams, **kwargs)
             errors = self.model.process_joinery()
             geometries = [beam.geometry for beam in beams]
         except Exception as error:  # show whatever the joint complains about, and the beams without it
@@ -1904,15 +1924,13 @@ class JointExplorer(object):
             self._set_widget(param, value)
 
     def _fasteners(self):
-        """Geometry of the elements the joint generated, e.g. the ball of a ball node."""
+        """Geometry of the parts of the fasteners the joint generated, e.g. the ball, rods and plates of a ball node."""
         for element in self.model.elements():
-            if isinstance(element, Beam):
-                continue
+            if not isinstance(element, FastenerPart):
+                continue  # a beam, or a fastener, whose geometry is that of its parts
             geometry = element.geometry
-            if geometry is None and hasattr(element, "ball_diameter"):
-                geometry = Sphere(element.ball_diameter / 2.0, point=element.node_point)  # the ball node fastener has no geometry of its own yet
-            if geometry is not None:
-                yield geometry
+            if geometry is not None:  # as that of a hole
+                yield from geometry if isinstance(geometry, (list, tuple)) else [geometry]
 
     def explode_motions(self, beams):
         """How each beam moves when the view is exploded (a `Slide` or a `Swing`): its insertion, reversed.
@@ -2099,6 +2117,10 @@ class JointExplorer(object):
             "from compas.geometry import Vector",
             "from compas_timber.connections import {}".format(self.spec.cls.__name__),
             "from compas_timber.elements import Beam",
+        ]
+        if self.spec.parameters:
+            lines.append("from compas_timber.fasteners import {}".format(self.spec.parameters.__name__))
+        lines += [
             "from compas_timber.model import TimberModel",
             "",
             "model = TimberModel()",
@@ -2109,7 +2131,8 @@ class JointExplorer(object):
             )
             lines.append("model.add_element({})".format(role))
         arguments = ["model"] + list(self.spec.roles)
-        arguments += ["{}={!r}".format(name, value) for name, value in self.joint_kwargs().items()]
+        parameters = ["{}={!r}".format(name, value) for name, value in self.joint_kwargs().items()]
+        arguments += ["parameters={}({})".format(self.spec.parameters.__name__, ", ".join(parameters))] if self.spec.parameters else parameters
         lines.append("{}.create({})".format(self.spec.cls.__name__, ", ".join(arguments)))
         lines.append("errors = model.process_joinery()")
         return "\n".join(lines)
