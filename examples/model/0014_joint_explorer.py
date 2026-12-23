@@ -91,6 +91,7 @@ from compas.geometry import Vector
 from compas.scene import register
 from compas.scene import register_scene_objects
 from compas.tolerance import TOL
+from compas.tolerance import Tolerance
 from compas_brep import Brep
 from compas_viewer import Viewer
 from compas_viewer.components import Button
@@ -489,6 +490,7 @@ JOINTS = [
 ARM = 800.0  # length of a beam from the joint to its free end
 NODE = Point(0, 0, 0)
 UP = Vector(0, 0, 1)
+MILLIMETRES = Tolerance(unit="MM", absolute=1e-3, relative=1e-3)  # of the model: by default its sizes are metres, and its BTLx a thousand times too large
 
 TOPOLOGY_NAMES = {"L": "L topology", "T": "T topology", "X": "X topology", "I": "I topology", "Y": "Y topology"}
 
@@ -1856,7 +1858,7 @@ class JointExplorer(object):
         self.rebuild_timer.stop()
         start = time.perf_counter()
         self.layout = beam_layout(self.spec.topology, self.beam_settings)
-        self.model = TimberModel()
+        self.model = TimberModel(tolerance=MILLIMETRES)
         beams = []
         for centerline, width, height, _ in self.layout:
             beam = Beam.from_centerline(centerline, width=width, height=height, z_vector=UP)
@@ -1874,7 +1876,7 @@ class JointExplorer(object):
             geometries = [beam.geometry for beam in beams]
         except Exception as error:  # show whatever the joint complains about, and the beams without it
             errors.append(error)
-            self.model = TimberModel()
+            self.model = TimberModel(tolerance=MILLIMETRES)
             beams = [Beam.from_centerline(line, width=w, height=h, z_vector=UP) for line, w, h, _ in self.layout]
             for beam in beams:
                 self.model.add_element(beam)
@@ -2115,6 +2117,7 @@ class JointExplorer(object):
             "from compas.geometry import Line",
             "from compas.geometry import Point",
             "from compas.geometry import Vector",
+            "from compas.tolerance import Tolerance",
             "from compas_timber.connections import {}".format(self.spec.cls.__name__),
             "from compas_timber.elements import Beam",
         ]
@@ -2123,7 +2126,7 @@ class JointExplorer(object):
         lines += [
             "from compas_timber.model import TimberModel",
             "",
-            "model = TimberModel()",
+            "model = TimberModel(tolerance=Tolerance(unit={!r}, absolute={!r}, relative={!r}))".format(MILLIMETRES.unit, MILLIMETRES.absolute, MILLIMETRES.relative),
         ]
         for role, (line, width, height, _) in zip(self.spec.roles, self.layout):
             lines.append(
