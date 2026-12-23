@@ -5,6 +5,7 @@ from compas.geometry import Frame
 from compas.geometry import Line
 from compas.geometry import Plane
 from compas.geometry import Point
+from compas.geometry import Scale
 from compas.geometry import Vector
 from compas.geometry import angle_vectors
 from compas.geometry import bounding_box
@@ -16,6 +17,8 @@ from compas_timber.base import TimberElement
 from compas_timber.base import clear_element_cache
 from compas_timber.errors import FeatureApplicationError
 from compas_timber.geometry import brep_with_merged_faces
+from compas_timber.geometry import scale_to_millimetres
+from compas_timber.geometry import scaled_brep
 from compas_timber.utils import intersection_line_plane_param
 
 
@@ -165,6 +168,8 @@ class Beam(TimberElement):
             If there is an error applying features to the element.
 
         """
+        if include_features and self._needs_millimetres():
+            return self._geometry_made_in_millimetres()
         geometry = Brep.from_box(self.blank.transformed(self.transformation_to_local()))
         if include_features:
             cut = False
@@ -177,6 +182,31 @@ class Beam(TimberElement):
             if cut:
                 geometry = brep_with_merged_faces(geometry)
         return geometry
+
+    def _needs_millimetres(self):
+        # the Brep backends work at fixed tolerances which suit millimetres: in metres, 1e-6 is as much as the walls of
+        # a joint made of free contours and surfaces overlap by, and such cuts fail, or do nothing
+        if scale_to_millimetres(max(self.blank_length, self.width, self.height)) == 1.0:
+            return False
+        return any(getattr(feature, "PROCESSING_NAME", None) in ("FreeContour", "FreeSurface") for feature in self.features) and all(
+            hasattr(feature, "scaled") for feature in self.features
+        )
+
+    def _geometry_made_in_millimetres(self):
+        """The geometry of this beam, which is in metres, in local coordinates: cut in millimetres, as its BTLx is
+        written, and scaled back once it is whole."""
+        factor = scale_to_millimetres(max(self.blank_length, self.width, self.height))
+        frame = Frame(self.frame.point * factor, self.frame.xaxis, self.frame.yaxis)
+        beam = Beam(frame, self.length * factor, self.width * factor, self.height * factor)
+        beam._blank_extensions = {key: tuple(value * factor for value in extension) for key, extension in self._blank_extensions.items()}
+        beam.add_features([feature.scaled(factor) for feature in self.features])
+        geometry = beam.compute_elementgeometry()
+        for error in beam.debug_info:
+            for name in ("feature_geometry", "element_geometry"):
+                if getattr(error, name, None) is not None:
+                    setattr(error, name, getattr(error, name).transformed(Scale.from_factors([1.0 / factor] * 3)))
+            self.debug_info.append(error)
+        return scaled_brep(geometry, 1.0 / factor)
 
     def compute_aabb(self, inflate=0.0):
         # type: (float) -> compas.geometry.Box

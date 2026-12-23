@@ -11,9 +11,12 @@ from compas.geometry import Vector
 from compas.tolerance import TOL
 
 from compas_brep import Brep
+from compas_brep.errors import BrepError
 
+from compas_timber import geometry
 from compas_timber.geometry import brep_difference
 from compas_timber.geometry import brep_difference_first
+from compas_timber.geometry import brep_difference_largest
 from compas_timber.geometry import brep_edge_indices_not_parallel_to_plane
 from compas_timber.geometry import brep_from_box_with_rounded_corners
 from compas_timber.geometry import brep_from_extruded_face
@@ -433,3 +436,40 @@ def test_rounded_brep_from_outlines_bounds_the_same_solid():
 
     # with a backend which makes one curved face of the arc, the solid is a little larger than with flat pieces
     assert TOL.is_close(rounded_brep_from_outlines(outline, top).volume, brep_from_outlines(outline, top).volume, rtol=2e-3)
+
+
+@pytest.mark.requires_occ
+def test_brep_difference_reports_a_boolean_which_fails(monkeypatch):
+    class Failing:  # as OpenCascade at times: reading its null shape would end the Python process
+        def __init__(self, *_):
+            pass
+
+        def Shape(self):
+            from OCP.TopoDS import TopoDS_Shape
+
+            return TopoDS_Shape()
+
+    monkeypatch.setattr(geometry, "BRepAlgoAPI_Cut", Failing)
+
+    with pytest.raises(BrepError):
+        brep_difference(Brep.from_box(Box(10.0)), Brep.from_box(Box(5.0)))
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("x", [-3.0, 3.0])
+def test_brep_difference_largest_keeps_the_larger_piece(x):
+    cut = Box(1.0, 20.0, 20.0, Frame(Point(x, 0, 0), Vector(1, 0, 0), Vector(0, 1, 0)))
+
+    assert brep_difference_largest(Brep.from_box(Box(10.0)), Brep.from_box(cut)).volume == pytest.approx(750.0)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("backwards", [False, True])
+@pytest.mark.parametrize("count", [4, 9, 40])
+def test_brep_from_outlines_faces_outwards(backwards, count):
+    corners = [Point(50 * math.cos(2 * math.pi * i / count), 50 * math.sin(2 * math.pi * i / count), 0) for i in range(count)]
+    top = Polyline(corners[:: -1 if backwards else 1] + [corners[-1 if backwards else 0]])
+    bottom = Polyline([Point(1.2 * p.x + 5, 1.1 * p.y, -30) for p in top])
+
+    assert brep_from_outlines(top, bottom).volume > 0
+    assert brep_from_outlines(bottom, top).volume > 0

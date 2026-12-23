@@ -15,9 +15,11 @@ from compas.geometry import angle_vectors_signed
 from compas.geometry import distance_point_plane
 from compas.tolerance import TOL
 from compas_brep.curves import NurbsCurve
+from compas_brep.errors import BrepError
 
 from compas_timber.base import TimberElement
-from compas_timber.geometry import brep_difference_first
+from compas_timber.errors import FeatureApplicationError
+from compas_timber.geometry import brep_difference_largest
 from compas_timber.geometry import brep_intersection_first
 from compas_timber.utils import is_polyline_clockwise
 
@@ -385,10 +387,14 @@ class FreeContour(BTLxProcessing):
         # contour is defined in the ref_side local frame, need to transform first to global then to element local, where geometry is created
         transformation_ref_side_to_local = element.modeltransformation.inverse() * Transformation.from_frame(element.ref_sides[self.ref_side_index])
         vol.transform(transformation_ref_side_to_local)
-        if self.counter_sink:  # contour should remove material inside of the contour
-            return brep_difference_first(geometry, vol)
-        else:
-            return brep_intersection_first(geometry, vol)
+        try:
+            if self.counter_sink:  # contour should remove material inside of the contour
+                return brep_difference_largest(geometry, vol)
+            else:
+                return brep_intersection_first(geometry, vol)
+        except (BrepError, IndexError) as ex:
+            to_model = element.modeltransformation
+            raise FeatureApplicationError(vol.transformed(to_model), geometry.transformed(to_model), "Failed to cut the {}: {}".format(self.PROCESSING_NAME, ex))
 
     def scale(self, factor):
         """Scale the parameters of this processing by a given factor.

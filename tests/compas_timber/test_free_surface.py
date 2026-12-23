@@ -139,7 +139,7 @@ def test_the_volume_is_as_high_however_long_the_element(beam, patch):
 @pytest.mark.requires_occ
 def test_the_volume_of_what_is_left_is_only_asked_for_where_there_are_several_pieces(beam, patch, monkeypatch):
     # in Rhino it takes longer than the cut itself
-    from compas_timber.fabrication import btlx
+    from compas_timber import geometry
 
     class Piece(object):
         asked = 0
@@ -155,9 +155,9 @@ def test_the_volume_of_what_is_left_is_only_asked_for_where_there_are_several_pi
     processing = FreeSurface(surface=patch, ref_side_index=0)
     only, small, large = Piece(1.0), Piece(2.0), Piece(3.0)
 
-    monkeypatch.setattr(btlx, "brep_difference", lambda geometry, volume: [only])
+    monkeypatch.setattr(geometry, "brep_difference", lambda brep_a, brep_b: [only])
     assert processing.apply(None, beam) is only
     assert Piece.asked == 0
 
-    monkeypatch.setattr(btlx, "brep_difference", lambda geometry, volume: [small, large])
+    monkeypatch.setattr(geometry, "brep_difference", lambda brep_a, brep_b: [small, large])
     assert processing.apply(None, beam) is large

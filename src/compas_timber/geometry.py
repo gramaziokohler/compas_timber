@@ -10,12 +10,14 @@ from compas.geometry import Point
 from compas.geometry import Polygon
 from compas.geometry import Polyhedron
 from compas.geometry import Polyline
+from compas.geometry import Scale
 from compas.geometry import Vector
 from compas.geometry import centroid_points
 from compas.geometry import distance_point_point
 from compas.geometry import intersection_plane_plane_plane
 from compas.tolerance import TOL
 from compas_brep import Brep
+from compas_brep.errors import BrepError
 from scipy.spatial import KDTree as _ScipyKDTree
 
 from compas_timber.utils import is_polyline_clockwise
@@ -28,10 +30,19 @@ except ImportError:  # not in Rhino: the backend of compas_brep does it all
 try:
     from compas_brep.backend.occ.conversion import brep_to_occ
     from compas_brep.backend.occ.conversion import occ_to_brep
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
     from OCP.BRepCheck import BRepCheck_Analyzer
     from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+    from OCP.TopAbs import TopAbs_COMPOUND
+    from OCP.TopoDS import TopoDS_Iterator
 except ImportError:  # not OpenCascade
     ShapeUpgrade_UnifySameDomain = None
+
+# An element smaller than this must be in metres
+SMALLEST_ELEMENT_IN_MILLIMETRES = 50.0
+
+# How much smaller to make a Brep which OpenCascade cannot subtract as it is: some thousandths of a millimetre over a joint
+OCC_SHRINKAGES = (1.0, 0.99999, 0.9999)
 
 
 # TODO: perhaps this should be the canonical implementation of KDTree in core, scipy is already a dependency anyways.
@@ -279,7 +290,11 @@ def brep_from_outlines(outline_a: Polyline, outline_b: Polyline, normal: Optiona
         distinct = [p for i, p in enumerate(points) if not TOL.is_allclose(p, points[i - 1])]
         if len(distinct) >= 3:
             polygons.extend(Polygon(face) for face in _planar_faces(distinct))
-    return Brep.from_polygons(polygons)
+    solid = Brep.from_polygons(polygons)
+    # the faces are sewn in no certain direction: inside out, the solid would leave its own volume and remove the rest
+    if not _rhino_breps and solid.volume < 0.0:
+        solid.flip()
+    return solid
 
 
 def rounded_brep_from_outlines(outline_a: Polyline, outline_b: Polyline) -> Brep:
@@ -362,6 +377,71 @@ def _first_solid(results: List[Brep], operation: str) -> Brep:
     return results[0]
 
 
+def scale_to_millimetres(size: float) -> float:
+    """The factor which brings an element of this size to millimetres: 1000.0 if it must be in metres, or else 1.0.
+
+    Parameters
+    ----------
+    size :
+        The largest dimension of the element, in the units of its model.
+
+    Returns
+    -------
+        The factor.
+
+    """
+    return 1.0 if size > SMALLEST_ELEMENT_IN_MILLIMETRES else 1000.0
+
+
+def scaled_brep(brep: Brep, factor: float) -> Brep:
+    """The Brep scaled about the origin, or `brep` itself if `factor` is 1.0.
+
+    Parameters
+    ----------
+    brep :
+        The Brep.
+    factor :
+        The scaling factor.
+
+    Returns
+    -------
+        The scaled Brep.
+
+    """
+    return brep if factor == 1.0 else brep.transformed(Scale.from_factors([factor] * 3))
+
+
+def _occ_pieces(shape) -> List[Brep]:
+    if shape.ShapeType() != TopAbs_COMPOUND:
+        return [occ_to_brep(shape)]
+    pieces = []
+    iterator = TopoDS_Iterator(shape)
+    while iterator.More():
+        pieces.extend(_occ_pieces(iterator.Value()))
+        iterator.Next()
+    return pieces
+
+
+def _occ_difference(brep_a: Brep, brep_b: Brep) -> List[Brep]:
+    """The difference made by OpenCascade. Where it fails it can return a null shape, which must not be read: that ends
+    the Python process, without a message. At other times it only leaves the outlines of `brep_b` on `brep_a`, without
+    removing anything. Both happen where edges of the two lie almost on each other, so `brep_b` is then made smaller by
+    next to nothing."""
+    unchanged = None
+    for shrinkage in OCC_SHRINKAGES:
+        cutter = brep_b if shrinkage == 1.0 else brep_b.transformed(Scale.from_factors([shrinkage] * 3, Frame(brep_b.centroid, Vector.Xaxis(), Vector.Yaxis())))
+        shape = BRepAlgoAPI_Cut(brep_to_occ(brep_a), brep_to_occ(cutter)).Shape()
+        if shape is None or shape.IsNull():
+            continue
+        pieces = _occ_pieces(shape)
+        if len(pieces) != 1 or brep_a.volume - pieces[0].volume > 1e-6 * abs(brep_b.volume) or len(pieces[0].faces) == len(brep_a.faces):
+            return pieces
+        unchanged = unchanged or pieces
+    if unchanged is None:
+        raise BrepError("Boolean difference failed")
+    return unchanged  # they only touch
+
+
 def brep_difference(brep_a: Brep, brep_b: Brep) -> List[Brep]:
     """Subtracts `brep_b` from `brep_a` and returns all resulting pieces.
 
@@ -376,10 +456,43 @@ def brep_difference(brep_a: Brep, brep_b: Brep) -> List[Brep]:
     -------
         A Brep per piece, none if nothing is left of `brep_a`.
 
+    Raises
+    ------
+    :class:`compas_brep.errors.BrepError`
+        If the backend cannot make the difference.
+
     """
     if _rhino_breps:  # at a tolerance which suits curved faces
         return _rhino_breps.boolean_difference(brep_a, brep_b)
+    if ShapeUpgrade_UnifySameDomain is not None:
+        return _occ_difference(brep_a, brep_b)
     return Brep.from_boolean_difference(brep_a, brep_b)
+
+
+def brep_difference_largest(brep_a: Brep, brep_b: Brep) -> Brep:
+    """Subtracts `brep_b` from `brep_a` and returns the largest resulting piece: what remains of an element which is one
+    solid, where a cut leaves a sliver beside it or splits it.
+
+    Parameters
+    ----------
+    brep_a :
+        The Brep to subtract from.
+    brep_b :
+        The Brep to subtract.
+
+    Returns
+    -------
+        The largest resulting piece.
+
+    Raises
+    ------
+    IndexError
+        If nothing is left of `brep_a` after the subtraction.
+
+    """
+    pieces = brep_difference(brep_a, brep_b)
+    # one piece is not asked for its volume: in Rhino that took longer than the boolean itself
+    return max(pieces, key=lambda piece: piece.volume) if len(pieces) > 1 else _first_solid(pieces, "difference")
 
 
 def brep_difference_first(brep_a: Brep, brep_b: Brep) -> Brep:

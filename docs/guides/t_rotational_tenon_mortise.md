@@ -108,6 +108,7 @@ docstring (`help(TRotationalTenonMortiseJoint)`) for the details.
 | `end_mill` | `EndMillType.FLAT` (walls square to the shoulder) or `DOVETAIL` (walls inclined by `tool_angle`, which also locks the main beam against being pulled back along its axis). | FLAT |
 | `tool_angle` | Angle of the dovetail end mill, in degrees. | 15 |
 | `tool_diameter` | Diameter of the end mill cutting the mortise. If given, the joint reports a mortise narrower than it, and tip corners tighter than it (a `SQUARE` tip cannot be milled at all). | not checked |
+| `flip_axis` | Puts the axis on the other side of the main beam. A beam with this tenon at both ends needs it at one of them: it can only be turned in if both have the same axis. Only for beams at 90°. | False |
 
 Once processed, the joint also gives:
 

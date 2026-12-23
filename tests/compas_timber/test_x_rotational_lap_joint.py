@@ -18,6 +18,7 @@ from compas_brep import Brep
 
 from compas_timber.btlx import BTLxReader
 from compas_timber.connections import XRotationalLapJoint
+from compas_timber.connections.cluster import get_clusters_from_joint_candidates
 from compas_timber.connections.x_rotational_lap import _floor_point
 from compas_timber.connections.x_rotational_lap import _rotated
 from compas_timber.connections.x_rotational_lap import _stretches
@@ -1122,3 +1123,120 @@ def test_a_long_male_beam_across_three_females_is_cut_to_a_valid_solid():
 
     assert not male.debug_info
     assert geometry.is_valid
+
+
+########################################################################
+# In workflows of others: any units, sizes and rules
+########################################################################
+
+
+def crossing(male_width, height, female_width, unit="MM", **kwargs):
+    scale = 1.0 if unit == "MM" else 0.001
+    model = TimberModel(tolerance=Tolerance(unit=unit, absolute=1e-3 * scale, relative=1e-3 * scale))
+    beams = []
+    for end, width in ((Point(500 * scale, 0, 0), male_width), (Point(0, 500 * scale, 0), female_width)):
+        beam = Beam.from_centerline(Line(end * -1.0, end), width=width * scale, height=height * scale, z_vector=Vector(0, 0, 1))
+        model.add_element(beam)
+        beams.append(beam)
+    joint = XRotationalLapJoint.create(model, *beams, **kwargs)
+    return model, joint, beams, model.process_joinery()
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("parameters", [{}, {"section": CHEVRON, "extended": True, "taper_angle": 3.0}])
+def test_a_model_in_metres_is_cut_as_one_in_millimetres(parameters):
+    results = []
+    for unit, scale in (("MM", 1.0), ("M", 0.001)):
+        model, _, beams, errors = crossing(100.0, 100.0, 100.0, unit, **parameters)
+        assert not errors
+        volumes = [beam.geometry.volume / scale**3 for beam in beams]
+        assert not any(beam.debug_info for beam in beams)
+        xml = BTLxWriter().model_to_xml(model)  # in mm, whatever the model's units
+        processings = re.sub(r'(GUID|ProcessID)="[^"]*"', "", xml[xml.find("<Processings") :])
+        results.append((volumes, [float(number) for number in re.findall(r"-?\d+\.\d+", processings)]))
+
+    (volumes, numbers), (volumes_in_metres, numbers_in_metres) = results
+    assert volumes_in_metres == pytest.approx(volumes, rel=1e-5)
+    assert numbers_in_metres == pytest.approx(numbers, abs=2e-3)
+
+
+@pytest.mark.requires_occ
+def test_a_joint_without_room_is_reported_and_leaves_the_beams_whole_in_metres():
+    _, _, beams, errors = crossing(100.0, 100.0, 100.0, "M", rotation_radius=0.01)
+
+    assert errors
+    assert [beam.geometry.volume for beam in beams] == pytest.approx([0.01, 0.01])
+
+
+@pytest.mark.requires_occ
+def test_every_cut_of_the_female_beam_removes_the_joint_and_not_the_rest():
+    # one of these cutters used to come out of its faces inside out, now and then: all but the joint was removed
+    section = [[0, 0], [50, 0], [50, 30], [70, 30], [70, 70], [50, 70], [50, 100], [0, 100]]
+    _, _, (male, female), errors = crossing(60.0, 100.0, 120.0, section=section, extended=True, taper_angle=5.0, angle=10.0, flip_axis=True)
+
+    assert not errors
+    assert female.geometry.volume > 0.95 * female.blank.volume
+    assert overlap(male.geometry, female.geometry) < 200.0
+
+
+@pytest.mark.requires_occ
+def test_no_cut_is_lost():
+    # OpenCascade left the middle pocket of the female beam uncut, with only its outline on the beam
+    section = [[0, 0], [60, 0], [60, 100], [0, 100], [20, 80], [20, 20]]
+    _, _, (male, female), errors = crossing(80.0, 80.0, 160.0, section=section, extended=True, taper_angle=5.0, angle=10.0, flip_axis=True)
+
+    assert not errors
+    assert not male.debug_info and not female.debug_info
+    assert overlap(male.geometry, female.geometry) < 200.0
+
+
+@pytest.mark.requires_occ
+def test_tapered_walls_which_would_meet_below_the_female_beam_stop_short_of_it():
+    _, joint, (male, female), errors = crossing(60.0, 80.0, 80.0, section=CHEVRON, extended=True, taper_angle=5.0, angle=10.0)
+
+    assert not errors
+    assert overlap(male.geometry, female.geometry) < 200.0
+    for feature in female.features:
+        contour = feature.contour_param_object
+        outlines = [contour.principal_contour, contour.associated_contour] if isinstance(contour, DualContour) else [contour.to_polyline()]
+        assert not any(crosses_itself(outline.points) for outline in outlines)
+
+
+def test_tapered_walls_which_meet_inside_the_female_beam_are_reported():
+    _, _, (male, female), errors = crossing(60.0, 140.0, 120.0, section=CHEVRON, extended=True, taper_angle=5.0, angle=10.0)
+
+    assert "meet inside the female beam: make taper_angle smaller" in errors[0].debug_info
+    assert not male.features and not female.features
+
+
+def crosses_itself(points):
+    def side(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    pieces = list(zip(points, points[1:]))
+    for i, (a, b) in enumerate(pieces):
+        for c, d in pieces[i + 2 : len(pieces) - (i == 0)]:
+            if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+                return True
+    return False
+
+
+def test_made_from_the_beams_which_meet_as_joint_rules_do():
+    model = TimberModel(tolerance=Tolerance(unit="MM", absolute=1e-3, relative=1e-3))
+    males = [Beam.from_centerline(Line(Point(-300, y, 0), Point(900, y, 0)), width=SIZE, height=SIZE, z_vector=Vector(0, 0, 1)) for y in (0, 600)]
+    females = [Beam.from_centerline(Line(Point(x, -300, 0), Point(x, 900, 0)), width=SIZE, height=SIZE, z_vector=Vector(0, 0, 1)) for x in (0, 600)]
+    for beam in males + females:
+        model.add_element(beam)
+    model.connect_adjacent_beams()
+
+    clusters = get_clusters_from_joint_candidates(list(model.joint_candidates))
+    for cluster in clusters:
+        pair = sorted(cluster.elements, key=males.__contains__, reverse=True)
+        assert XRotationalLapJoint.element_count_complies(pair)
+        assert XRotationalLapJoint.check_elements_compatibility(pair)
+        XRotationalLapJoint.promote_cluster(model, cluster, reordered_elements=pair, section=CHEVRON)
+
+    assert not model.process_joinery()
+    assert len(model.joints) == 4
+    assert all(joint.male_beam in males and joint.female_beam in females for joint in model.joints)
+    assert all(beam.features for beam in males + females)

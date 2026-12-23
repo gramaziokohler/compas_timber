@@ -162,6 +162,7 @@ nav:
   - Installation: installation.md
   - BTLx Processings: btlx_processings.md
   - Guides:
+      - Rotational Joints in Your Own Workflow: guides/rotational_joints_in_your_workflow.md
       - T-Rotational Tenon Mortise: guides/t_rotational_tenon_mortise.md
   - API Reference:
       - model: api/compas_timber.model.md

@@ -715,7 +715,7 @@ class XRotationalLapJoint(Joint):
 
         if abs(far0 - far1) < 1e-9 and abs(near0 - near1) < 1e-9:
             v, far, near = ends[0]
-            curves = self._swept_profile_curves(layout, _floor_point(layout, far), _floor_point(layout, near), v, through)
+            curves = self._swept_profile_curves(layout, _floor_point(layout, far), _floor_point(layout, near), v, self._turns_down(layout, ends[:1]) if through else None)
             polyline = NurbsContour(curves, depth=0.0, tessellation_count=self.TESSELLATION_COUNT).to_polyline()
             contour = NurbsContour([curve.transformed(to_local) for curve in curves], depth=abs(v1 - v0), inclination=[0.0], tessellation_count=self.TESSELLATION_COUNT)
         else:
@@ -737,37 +737,64 @@ class XRotationalLapJoint(Joint):
                 # both ends turned down alike, so that matching points still lie on the straight lines of the walls, and
                 # across below the lowest of them
                 far_center, near_center = layout["far_center"], layout["near_center"]
-                far_turn = max(_turn_down(_floor_point(layout, far), far_center, layout["bottom"]) for _, far, _ in ends)
-                near_turn = max(_turn_down(_floor_point(layout, near), near_center, layout["bottom"]) for _, _, near in ends)
+                far_turn, near_turn = self._turns_down(layout, ends)
                 lows = [
-                    _rotated(_floor_point(layout, s), center, turn)[1]
-                    for _, far, near in ends
-                    for s, center, turn in ((far, far_center, far_turn), (near, near_center, near_turn))
+                    [_rotated(_floor_point(layout, s), center, turn) for s, center, turn in ((far, far_center, far_turn), (near, near_center, near_turn))] for _, far, near in ends
                 ]
-                down = (far_turn, near_turn, min(lows) - 0.1 * layout["margin"])
+                low = min(point[1] for points in lows for point in points) - 0.1 * layout["margin"]
+                if any(far_low[0] >= near_low[0] for far_low, near_low in lows):
+                    low = None  # the walls stop just short of each other: straight down from there they would cross
+                down = (far_turn, near_turn, low)
             principal, associated = [self._swept_profile_polyline(layout, end, steps, height, down) for end in ends]
             polyline = principal
             contour = DualContour(principal.transformed(to_local), associated.transformed(to_local), rounded=True)
         tool_position = FreeContour.parse_tool_position(polyline, ref_side, True)
         return FreeContour(contour, counter_sink=True, tool_position=tool_position, ref_side_index=ref_side_index, name=name)
 
-    def _swept_profile_curves(self, layout, far, near, v, through=False):
+    def _turns_down(self, layout, ends):
+        """The turns about their centres with which the far and the near wall of an outer segment, of an extended lap,
+        carry on below the floor to the layout's `bottom`, the same at both `ends` of the segment.
+
+        Tapered, the two walls lean towards each other. Where they would meet they stop just short of it: past it, the
+        outline between them would cross itself. That must not be before both are out of the female beam.
+
+        """
+        centers = layout["far_center"], layout["near_center"]
+        points = [[_floor_point(layout, end[1 + index]) for end in ends] for index in (0, 1)]
+        turns, needed = [[max(_turn_down(point, center, z) for point in wall) for wall, center in zip(points, centers)] for z in (layout["bottom"], -layout["female_height"])]
+        gap = 0.01 * layout["margin"]
+        for far, near in zip(*points):
+            x = _meeting_x(far, centers[0], near, centers[1])
+            if x is None:
+                continue
+            for index, (point, stop) in enumerate(((far, x - gap), (near, x + gap))):
+                limit = _turn_to_x(point, centers[index], stop)
+                if limit is not None:
+                    turns[index] = min(turns[index], limit)
+        if any(turn < least for turn, least in zip(turns, needed)):
+            self._fail(
+                "With extended, the walls of the outer segments, which taper_angle leans towards each other, meet inside the female beam: "
+                "make taper_angle smaller, or rotation_radius larger."
+            )
+        return turns
+
+    def _swept_profile_curves(self, layout, far, near, v, turns=None):
         """The outline of the floor from `far` to `near` swept out of the female beam: the floor, the arc of its near end
         about the centre of the walls around the hook, a line across above the lap face (the floor turned by the sweep,
-        without taper), and the arc of its far end about the centre of the outer walls back down, all exact. `through`
-        the female beam, in an outer segment of an extended lap, the arcs carry on below the floor down to the layout's
-        `bottom`, and a line across there takes the place of the floor."""
+        without taper), and the arc of its far end about the centre of the outer walls back down, all exact. With
+        `turns`, those of the far and near arcs from `_turns_down`, the arcs carry on below the floor, through the female
+        beam, and a line across there takes the place of the floor."""
         near_center, far_center = layout["near_center"], layout["far_center"]
         sweep = layout["sweep"]
         near_up, far_up = _rotated(near, near_center, -sweep), _rotated(far, far_center, -sweep)
-        if not through:
+        if turns is None:
             return [
                 Line(_to_model(layout, far, v), _to_model(layout, near, v)),
                 _arc(layout, near_center, near, -sweep, v),
                 Line(_to_model(layout, near_up, v), _to_model(layout, far_up, v)),
                 _arc(layout, far_center, far_up, sweep, v),
             ]
-        far_turn, near_turn = _turn_down(far, far_center, layout["bottom"]), _turn_down(near, near_center, layout["bottom"])
+        far_turn, near_turn = turns
         far_low, near_low = _rotated(far, far_center, far_turn), _rotated(near, near_center, near_turn)
         return [
             Line(_to_model(layout, far_low, v), _to_model(layout, near_low, v)),
@@ -784,7 +811,8 @@ class XRotationalLapJoint(Joint):
 
         With `down`, the turns of the far and near arcs below the floor and a Z below both: the arcs carry on down, in
         pieces of at most `ARC_STEP` alike, and the outline crosses below the female beam at that Z, from straight under
-        the end of the far arc to straight under that of the near arc, instead of along the floor.
+        the end of the far arc to straight under that of the near arc, instead of along the floor. Without the Z, it
+        crosses straight from one end to the other.
 
         """
         v, far, near = end
@@ -815,7 +843,7 @@ class XRotationalLapJoint(Joint):
                 corner = _rotated(far, far_center, part * (index + 0.5))
                 points.append((far_center[0] + (corner[0] - far_center[0]) * outward, far_center[1] + (corner[1] - far_center[1]) * outward))
             far_low = _rotated(far, far_center, far_turn)
-            points += [far_low, (far_low[0], low), (points[0][0], low), points[0]]
+            points += [far_low] + ([(far_low[0], low), (points[0][0], low)] if low is not None else []) + [points[0]]
         return Polyline([_to_model(layout, point, v) for point in points])
 
     ########################################################################
@@ -1189,6 +1217,16 @@ def _turn_down(point, center, depth):
     along its arc to the Z `depth`: at most to straight below the centre, should the arc not reach as deep."""
     target = -math.pi + math.asin(min(1.0, -depth / _distance(point, center)))
     return target - math.atan2(point[1] - center[1], point[0] - center[0])
+
+
+def _meeting_x(point, center, other_point, other_center):
+    """The X where the circles through two points about their centres, both on the lap face, cross, or None."""
+    across = other_center[0] - center[0]
+    if abs(across) < 1e-9:
+        return None
+    radius, other_radius = _distance(point, center), _distance(other_point, other_center)
+    along = (radius**2 - other_radius**2 + across**2) / (2.0 * across)
+    return center[0] + along if abs(along) < radius else None
 
 
 def _turn_to_x(point, center, x):

@@ -143,6 +143,10 @@ class TRotationalTenonMortiseJoint(Joint):
         cross beam's face. The mortise must be at least as wide (`width`, where the tenon is narrowest), and the
         corners of its tip at least as round (`shape_radius`): a SQUARE tip cannot be milled at all. Default is None:
         not checked.
+    flip_axis : bool, optional
+        If True, the joint is mirrored, which puts the rotation axis on the other side of the main beam. A beam with such
+        a tenon at both ends needs it at one of them, as it can only be turned in if both have the same axis. Only for
+        beams at a right angle: at another, the axis lies on the side of the acute angle. Default is False.
 
     Attributes
     ----------
@@ -193,6 +197,7 @@ class TRotationalTenonMortiseJoint(Joint):
         data["end_mill"] = self.end_mill
         data["tool_angle"] = self.tool_angle
         data["tool_diameter"] = self.tool_diameter
+        data["flip_axis"] = self.flip_axis
         return data
 
     # fmt: off
@@ -214,6 +219,7 @@ class TRotationalTenonMortiseJoint(Joint):
         end_mill=None,
         tool_angle=None,
         tool_diameter=None,
+        flip_axis=False,
         **kwargs
     ):
         super(TRotationalTenonMortiseJoint, self).__init__(elements=(main_beam, cross_beam), **kwargs)
@@ -231,6 +237,7 @@ class TRotationalTenonMortiseJoint(Joint):
         self.end_mill = end_mill
         self.tool_angle = tool_angle
         self.tool_diameter = tool_diameter
+        self.flip_axis = flip_axis
 
         if self.main_beam and self.cross_beam:
             self._set_unset_attributes()
@@ -384,7 +391,7 @@ class TRotationalTenonMortiseJoint(Joint):
         `u` across the main beam, `down` from that face into the main beam, and `into` the cross beam along the main
         beam, which the rotation axis runs along. u = down x into, so that the tenon hooks around the axis with angles
         increasing from `u` to `down`; for a main beam at an angle, flipped if needed, so that the axis (on the side of
-        -u) lies on the side of the acute angle;
+        -u) lies on the side of the acute angle, and for one square to the cross beam with `flip_axis`;
         `main_width` and `thickness`, the main beam's dimensions across and square to that face;
         `face_height`, how far the cross beam's face the mortise opens out of lies above the start of the tenon;
         `end_depth`, how far into the cross beam the main beam's blank ends;
@@ -407,7 +414,9 @@ class TRotationalTenonMortiseJoint(Joint):
         down = -up
         u = down.cross(into).unitized()
         slope = u.dot(normal) / cosine
-        if slope < -1e-9:  # put the acute angle on the side of -u, where the axis lies
+        if self.flip_axis and abs(slope) > 1e-9:
+            raise BeamJoiningError(self.elements, self, debug_info="For a main beam at an angle, the rotation axis lies on the side of the acute angle: set flip_axis to False.")
+        if slope < -1e-9 or self.flip_axis:  # put the acute angle on the side of -u, where the axis lies
             u, slope = -u, -slope
         main_width, thickness = self.main_beam.get_dimensions_relative_to_side(ref_side)
         point = intersection_line_plane(self.main_beam.centerline, Plane(shoulder.point, normal))

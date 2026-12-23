@@ -38,7 +38,7 @@ from compas_brep.errors import BrepError
 import compas_timber
 from compas_timber.errors import BTLxProcessingError
 from compas_timber.errors import FeatureApplicationError
-from compas_timber.geometry import brep_difference
+from compas_timber.geometry import brep_difference_largest
 from compas_timber.geometry import brep_from_extruded_face
 from compas_timber.geometry import brep_from_outlines
 from compas_timber.geometry import oriented_polyhedron
@@ -1199,10 +1199,7 @@ class ParametricProcessing(BTLxProcessing):
                 volume = Brep.from_mesh(oriented_polyhedron(volume).to_mesh())
             local_volume = volume.transformed(element.transformation_to_local())
             try:
-                pieces = brep_difference(geometry, local_volume)
-                # a removal can split the element, which is one solid, so its largest piece is what remains of it. Where
-                # there is one piece its volume is not asked for: in Rhino that took longer than the boolean itself
-                geometry = pieces[0] if len(pieces) == 1 else max(pieces, key=lambda piece: piece.volume)
+                geometry = brep_difference_largest(geometry, local_volume)
             except Exception as ex:
                 raise FeatureApplicationError(volume, geometry.transformed(element.modeltransformation), "Failed to subtract the {} volume: {}".format(self.PROCESSING_NAME, ex))
 

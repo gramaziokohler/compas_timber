@@ -380,6 +380,7 @@ message TRotationalTenonMortiseJointData {
   optional double tool_angle = 25;
   optional double axis_offset = 26;
   optional double tool_diameter = 27;
+  optional bool flip_axis = 28;
 }
 
 message XLapJointData {

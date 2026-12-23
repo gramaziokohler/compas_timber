@@ -438,6 +438,7 @@ classDiagram
          +end_mill : str
          +tool_angle : float
          +tool_diameter : float
+         +flip_axis : bool
          +features : list
          +main_beam : Beam
          +cross_beam : Beam

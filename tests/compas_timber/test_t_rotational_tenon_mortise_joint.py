@@ -780,3 +780,32 @@ def test_protobuf_roundtrip():
     other = pb_load_bts(pb_dump_bts(joint))
     assert type(other) is TRotationalTenonMortiseJoint
     assert json.loads(json_dumps(other, minimal=True)) == json.loads(json_dumps(joint, minimal=True))
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("parameters", [{}, {"taper_angle": 4.0}])
+def test_a_beam_with_a_tenon_at_both_ends_turns_in_with_flip_axis_at_one(parameters):
+    model = TimberModel(tolerance=Tolerance(unit="MM", absolute=1e-3, relative=1e-3))
+    main, *crosses = [
+        Beam.from_centerline(Line(Point(*start), Point(*end)), width=100, height=100, z_vector=Vector(0, 0, 1))
+        for start, end in (((0, 0, 0), (0, 1200, 0)), ((-400, 0, 0), (400, 0, 0)), ((-400, 1200, 0), (400, 1200, 0)))
+    ]
+    for beam in [main] + crosses:
+        model.add_element(beam)
+    joints = [TRotationalTenonMortiseJoint.create(model, main, cross, flip_axis=flip, **parameters) for cross, flip in zip(crosses, (False, True))]
+
+    assert not model.process_joinery()
+    axis = joints[0].rotation_axis
+    assert all(distance_point_line(point, axis) < 1e-6 for point in (joints[1].rotation_axis.start, joints[1].rotation_axis.end))
+    for angle in (0.0, 5.0, 20.0, joints[0].release_angle):
+        turned = main.geometry.transformed(Rotation.from_axis_and_angle(axis.direction, math.radians(angle), point=axis.start))
+        assert sum(overlap(turned, cross.geometry) for cross in crosses) < 1.0
+
+
+def test_flip_axis_is_kept_and_is_for_beams_at_a_right_angle():
+    joint = json_loads(json_dumps(build(flip_axis=True)[1]))
+    assert joint.flip_axis is True
+    assert build()[1].flip_axis is False
+
+    errors = build(angle=70.0, flip_axis=True)[-1]
+    assert "set flip_axis to False" in errors[-1].debug_info
