@@ -44,14 +44,15 @@ TAPER = 6.0
 I_SECTION = [[0.1, 1.0], [0.0, 0.72], [0.3, 0.72], [0.3, 0.28], [0.0, 0.28], [0.1, 0.0], [0.9, 0.0], [1.0, 0.28], [0.7, 0.28], [0.7, 0.72], [1.0, 0.72], [0.9, 1.0]]
 
 
-def build(male_z=0.0, male_angle=90.0, male_height=SIZE, length=1000.0, **kwargs):
+def build(male_z=0.0, male_angle=90.0, male_height=SIZE, length=1000.0, keep_angles=False, **kwargs):
+    # stretched sections unless asked otherwise: how deep the walls run follows from the floor alone
     model = TimberModel(tolerance=Tolerance(unit="MM"))
     female = Beam.from_centerline(Line(Point(-length / 2, 0, 0), Point(length / 2, 0, 0)), width=SIZE, height=SIZE)
     direction = Vector(math.cos(math.radians(male_angle)), math.sin(math.radians(male_angle)), 0.0)
     male = Beam.from_centerline(Line(Point(0, 0, male_z) - direction * length / 2, Point(0, 0, male_z) + direction * length / 2), width=SIZE, height=male_height)
     model.add_element(female)
     model.add_element(male)
-    joint = XRotationalLapJoint.create(model, male, female, **kwargs)
+    joint = XRotationalLapJoint.create(model, male, female, keep_angles=keep_angles, **kwargs)
     errors = model.process_joinery()
     return model, joint, male, female, errors
 
@@ -154,7 +155,31 @@ def extended_tapered():
     return model, joint, male, female
 
 
-EXTENDED = ["extended", "extended_chevron", "extended_i", "extended_tapered"]
+@pytest.fixture(scope="module")
+def extended_tapered_i():
+    # its flanges' walls around the hook, further in at the female beam's sides, are below the male beam before they reach
+    # its side facing the axis
+    model, joint, male, female, errors = build(section=I_SECTION, extended=True, rotation_radius=147.0, angle=20.0, cut_plane_bias=0.55, taper_angle=12.0)
+    assert not errors
+    return model, joint, male, female
+
+
+@pytest.fixture(scope="module")
+def extended_kept_i():
+    # its flanges' slanting edges and its steps as deep as drawn
+    model, joint, male, female, errors = build(section=I_SECTION, extended=True, rotation_radius=206.0, angle=20.0, cut_plane_bias=0.55, keep_angles=True)
+    assert not errors
+    return model, joint, male, female
+
+
+@pytest.fixture(scope="module")
+def kept_chevron():
+    model, joint, male, female, errors = build(section=CHEVRON, keep_angles=True, **REFERENCE)
+    assert not errors
+    return model, joint, male, female
+
+
+EXTENDED = ["extended", "extended_chevron", "extended_i", "extended_tapered", "extended_tapered_i", "extended_kept_i"]
 
 
 ########################################################################
@@ -358,7 +383,7 @@ def test_extended_splits_the_section_into_segments(plain, section, segments, lev
 
 
 def test_the_split_stretches_of_a_chevron_keep_its_outline():
-    joint = XRotationalLapJoint(*build()[2:4], section=CHEVRON, extended=True)
+    joint = XRotationalLapJoint(*build()[2:4], section=CHEVRON, extended=True, keep_angles=False)
 
     stretches, _ = joint._split_section()
 
@@ -384,6 +409,141 @@ def test_segments_must_be_three_proportions_more_than_0(plain, segments):
     with pytest.raises(ValueError):
         joint.segments = segments
     assert joint.segments is None
+
+
+def wall_radii(joint, index):
+    """The radius of the wall at both ends of every stretch, as (v, radius): of the outer walls (`index` 2) or of those around
+    the hook (4)."""
+    layout = joint._layout()
+    center = layout["far_center"] if index == 2 else layout["near_center"]
+    ends = [(stretch[side], stretch[index + side]) for stretch in layout["stretches"] for side in (0, 1)]
+    return [(t * layout["female_width"], math.dist(_floor_point(layout, s), center)) for t, s in ends]
+
+
+KEPT_LAYOUTS = [
+    dict(extended=True, rotation_radius=206.0, angle=20.0, cut_plane_bias=0.55),
+    dict(extended=True, rotation_radius=147.0, angle=20.0, cut_plane_bias=0.55, taper_angle=8.0),
+    dict(extended=False, rotation_radius=100.0, angle=15.0),
+    dict(extended=False, rotation_radius=100.0, angle=15.0, taper_angle=TAPER),
+]
+
+
+@pytest.mark.parametrize("layout", KEPT_LAYOUTS)
+def test_keep_angles_gives_walls_the_angles_and_steps_of_the_section(plain, layout):
+    _, _, male, female = plain
+    joint = XRotationalLapJoint(male, female, section=I_SECTION, keep_angles=True, **layout)
+
+    # drawn from 0 to 1, on a female beam 100 wide: from the sides, the flanges widen by 10 over 28, then step back by 30
+    for index, sign in ((2, 1.0), (4, -1.0)):
+        radii = wall_radii(joint, index)
+        assert [v for v, _ in radii] == pytest.approx([0.0, 28.0, 28.0, 72.0, 72.0, 100.0])
+        widest = radii[1][1]
+        assert [sign * (widest - radius) for _, radius in radii] == pytest.approx([10.0, 0.0, 30.0, 30.0, 0.0, 10.0], abs=1e-6)
+
+
+@pytest.mark.parametrize("layout", KEPT_LAYOUTS)
+def test_keep_angles_leaves_the_outermost_walls_where_they_are(plain, layout):
+    _, _, male, female = plain
+    stretched, kept = (XRotationalLapJoint(male, female, section=I_SECTION, keep_angles=keep, **layout) for keep in (False, True))
+
+    for index in (2, 4):
+        assert wall_radii(kept, index)[1][1] == pytest.approx(wall_radii(stretched, index)[1][1])
+    assert stretched.release_angle == pytest.approx(kept.release_angle)
+
+
+def test_the_size_of_a_section_does_not_matter_with_keep_angles_but_its_proportions_do(plain):
+    _, _, male, female = plain
+
+    def radii(scale_x, scale_y):
+        section = [[x * scale_x, y * scale_y] for x, y in I_SECTION]
+        return [radius for _, radius in wall_radii(XRotationalLapJoint(male, female, section=section, keep_angles=True, rotation_radius=100.0), 4)]
+
+    assert radii(85.0, 85.0) == pytest.approx(radii(1.0, 1.0))
+    assert radii(0.5, 1.0) != pytest.approx(radii(1.0, 1.0), abs=1.0)
+
+
+def narrowest(joint):
+    """The least width of the tongue between the walls, along the floor."""
+    layout = joint._layout()
+    return math.dist(layout["near"], layout["far"]) * min(stretch[4 + i] - stretch[2 + i] for stretch in layout["stretches"] for i in (0, 1))
+
+
+def test_the_default_radius_of_an_extended_lap_leaves_a_tongue_between_the_sides_of_its_section():
+    deep = [[1.0, 0.0], [0.7, 0.3], [0.7, 0.7], [1.0, 1.0], [0.0, 1.0], [0.3, 0.7], [0.3, 0.3], [0.0, 0.0]]
+    joint = build(section=deep, extended=True, keep_angles=True)[1]
+    stretched = build(section=deep, extended=True)[1]
+
+    assert joint.rotation_radius > stretched.rotation_radius
+    # sides 30 deep each leave 40 between straight walls: half of it, less than a quarter of the beam
+    assert narrowest(joint) == pytest.approx(20.0, abs=0.2)
+
+    shallow = build(section=CHEVRON, extended=True, keep_angles=True)[1]
+    assert narrowest(shallow) == pytest.approx(25.0, abs=0.2)
+
+    given = build(section=CHEVRON, extended=True, keep_angles=True, rotation_radius=130.0)[1]
+    assert given.rotation_radius == 130.0
+
+
+def test_the_default_radius_stays_for_sides_no_radius_leaves_a_tongue_between(plain):
+    _, _, male, female = plain
+    # three times as long as wide, each side 140 deep where the beam is 100 wide
+    section = [[0.0, 0.0], [3.0, 0.0], [1.6, 0.5], [3.0, 1.0], [0.0, 1.0], [1.4, 0.5]]
+    joint = XRotationalLapJoint(male, female, section=section, extended=True)
+
+    assert joint.rotation_radius == XRotationalLapJoint(male, female, extended=True).rotation_radius
+    with pytest.raises(BeamJoiningError, match="no tongue is left"):
+        joint._layout()
+
+
+def test_a_section_drawn_as_wide_as_the_floor_leaves_room_for_stays_as_it_is(plain):
+    _, _, male, female = plain
+    layout = dict(extended=True, rotation_radius=206.0, angle=20.0, cut_plane_bias=0.55)
+    room = [radius for _, radius in wall_radii(XRotationalLapJoint(male, female, section=I_SECTION, **layout), 2)][1]
+    joint = XRotationalLapJoint(male, female, section=I_SECTION, **layout)
+    floor = joint._layout()
+    width = max(max(stretch[4:6]) for stretch in floor["stretches"]) * math.dist(floor["near"], floor["far"])
+    # the near side moved by what does not fit
+    section = [[x * 100.0 - (100.0 - width if x > 0.5 else 0.0), y * 100.0] for x, y in I_SECTION]
+
+    fitted = XRotationalLapJoint(male, female, section=section, **layout)._layout()
+
+    length = math.dist(fitted["near"], fitted["far"])
+    assert room == pytest.approx([radius for _, radius in wall_radii(XRotationalLapJoint(male, female, section=section, **layout), 2)][1])
+    # as wide everywhere as drawn, but for the walls being measured square to them and the floor along its tilt
+    assert [length * (stretch[4] - stretch[2]) for stretch in fitted["stretches"]] == pytest.approx([width - 20.0, width - 60.0, width], abs=0.2)
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_keep_angles_changes_nothing_for_a_rectangle(plain, extended):
+    _, _, male, female = plain
+    stretched, kept = (XRotationalLapJoint(male, female, extended=extended, keep_angles=keep)._layout()["stretches"] for keep in (False, True))
+
+    assert len(kept) == len(stretched)
+    for a, b in zip(kept, stretched):
+        assert a == pytest.approx(b)
+
+
+def test_keep_angles_splits_an_edge_through_the_segments_without_a_kink(plain):
+    _, _, male, female = plain
+    # the chevron's edges run on across the thirds
+    joint = XRotationalLapJoint(male, female, section=CHEVRON, extended=True, rotation_radius=206.0, keep_angles=True)
+
+    stretches = joint._layout()["stretches"]
+    assert [stretch[0] for stretch in stretches] == pytest.approx([0.0, 1.0 / 3.0, 0.5, 2.0 / 3.0])
+    for before, after in (stretches[:2], stretches[2:]):
+        for index in (2, 4):
+            slopes = [(stretch[index + 1] - stretch[index]) / (stretch[1] - stretch[0]) for stretch in (before, after)]
+            assert slopes[0] == pytest.approx(slopes[1])
+
+
+def test_keep_angles_fails_where_the_sides_of_the_section_meet():
+    # sides 45 deep each, with less than 90 between the outer wall and the wall around the hook
+    deep = [[0.0, 0.0], [1.0, 0.0], [0.55, 0.5], [1.0, 1.0], [0.0, 1.0], [0.45, 0.5]]
+    _, _, _, _, errors = build(section=deep, rotation_radius=100.0, keep_angles=True)
+
+    assert len(errors) == 1
+    assert "no tongue is left at Y 0.50" in errors[0].debug_info
+    assert not build(section=deep, rotation_radius=100.0)[-1]
 
 
 def test_segments_are_stored_as_floats(plain):
@@ -524,11 +684,9 @@ def test_features_of_an_extended_lap(extended):
     # the outer segments through the female beam, without a floor
     assert names(female) == [(FreeContour, "Faces 2A, 3A"), (FreeContour, "Faces 1B, 2B, 3B"), (FreeContour, "Faces 2C, 3C")]
     assert all(isinstance(feature.contour_param_object, NurbsContour) for feature in female.features)
-    # the floor ends short of the male beam's side in the middle segment too, and the walls of the three segments, which
-    # carry on one another, are one each
+    # the walls of the three segments, which carry on one another, are one each
     assert names(male) == [
         (Pocket, "Face 1"),
-        (FreeContour, "Face 2 clearance"),
         (FreeSurface, "Face 2A-C"),
         (FreeSurface, "Face 3A-C"),
     ]
@@ -545,7 +703,7 @@ def test_features_of_an_extended_chevron(extended_chevron):
     ]
     assert all(isinstance(feature.contour_param_object, DualContour) for feature in female.features)
     # the walls of either half of the chevron, split by the segments, are one
-    assert [name for _, name in names(male)] == ["Face 1", "Face 2 clearance", "Face 3 clearance", "Face 2A-B", "Face 2C-D", "Face 3A-B", "Face 3C-D"]
+    assert [name for _, name in names(male)] == ["Face 1", "Face 3 clearance", "Face 2A-B", "Face 2C-D", "Face 3A-B", "Face 3C-D"]
 
 
 def test_the_walls_of_an_extended_i_are_one_where_the_segments_split_its_web():
@@ -686,6 +844,17 @@ def test_data_roundtrip_keeps_the_taper(tapered_chevron):
     assert not copy.process_joinery()
 
 
+def test_sections_keep_their_angles_by_default(plain):
+    _, _, male, female = plain
+
+    assert XRotationalLapJoint(male, female).keep_angles
+
+
+def test_data_roundtrip_keeps_keep_angles(extended_kept_i, extended_i):
+    for model, keep in ((extended_kept_i[0], True), (extended_i[0], False)):
+        assert next(iter(json_loads(json_dumps(model)).joints)).keep_angles is keep
+
+
 def test_data_roundtrip_keeps_extended_and_the_segments(extended_tapered):
     model, joint, _, _ = extended_tapered
 
@@ -709,7 +878,7 @@ def tolerance(male, female):
 
 
 @pytest.mark.requires_occ
-@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"])
+@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i", "kept_chevron"])
 def test_the_male_beam_keeps_what_the_female_beam_loses(name, request):
     _, _, male, female = request.getfixturevalue(name)
 
@@ -717,7 +886,7 @@ def test_the_male_beam_keeps_what_the_female_beam_loses(name, request):
 
 
 @pytest.mark.requires_occ
-@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i"] + EXTENDED)
+@pytest.mark.parametrize("name", ["plain", "chevron", "swallowtail", "tapered", "tapered_chevron", "tapered_i", "kept_chevron"] + EXTENDED)
 def test_neither_beam_is_cut_outside_their_crossing(name, request):
     _, joint, male, female = request.getfixturevalue(name)
     layout = joint._layout()
@@ -733,6 +902,44 @@ def test_neither_beam_is_cut_outside_their_crossing(name, request):
     # from lying on one another
     assert abs(lost_outside(female)) < 1e-4 * tongue_volume(male, female)
     assert abs(lost_outside(male)) < 1e-4 * tongue_volume(male, female)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("name", ["tapered", "tapered_i"] + EXTENDED)
+def test_nothing_of_the_male_beam_is_left_beyond_the_wall_around_the_hook(name, request):
+    # once a fin along the male beam's side facing the axis, the wall ending below the male beam's bottom before that side
+    _, joint, male, _ = request.getfixturevalue(name)
+    layout = joint._layout()
+    half, depth = layout["male_width"] / 2.0, 20.0
+
+    for t0, t1, _, _, near0, near1 in layout["stretches"]:
+        # from where the wall is at that depth to that side, clear of the stretch's ends, down from the lap face
+        reach = [math.hypot(point[0] - layout["near_center"][0], point[1]) for point in (_floor_point(layout, near0), _floor_point(layout, near1))]
+        wall = layout["near_center"][0] - math.sqrt(min(reach) ** 2 - depth**2)
+        width = (t1 - t0) * layout["female_width"] - 1.0
+        middle = _to_model(layout, ((wall + half) / 2.0, -depth / 2.0), ((t0 + t1) / 2.0 - 0.5) * layout["female_width"])
+        beyond = Brep.from_box(Box(half - wall - 0.2, width, depth, Frame(middle, layout["x"], layout["y"])))
+        assert overlap(male.geometry, beyond) < 0.01
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("name", ["extended_i", "extended_tapered_i"])
+def test_the_steps_beside_the_hook_are_one_face(name, request):
+    # once in pieces, the cuts which make them ending 1/100000 of the female beam's width apart
+    _, joint, male, _ = request.getfixturevalue(name)
+    layout = joint._layout()
+    middle = [stretch for stretch, through in zip(layout["stretches"], layout["through"]) if not through]
+
+    for t in (middle[0][0], middle[-1][1]):
+        level = (t - 0.5) * layout["female_width"]
+        steps = []
+        for face in male.geometry.faces:
+            offsets = [Vector.from_start_end(layout["origin"], vertex.point) for vertex in face.vertices]
+            # those which come up to the lap face between the walls, on the hook's side of the floor's far end
+            beside_hook = any(offset.dot(layout["x"]) > layout["far"][0] and offset.dot(layout["z"]) > -0.01 for offset in offsets)
+            if beside_hook and all(abs(offset.dot(layout["y"]) - level) < 0.01 for offset in offsets):
+                steps.append(face)
+        assert len(steps) == 1
 
 
 @pytest.mark.requires_occ
@@ -869,3 +1076,21 @@ def test_the_hooks_of_an_extended_lap_hold_the_male_beam_down(name, request):
 
     # and those of the outer segments, through the female beam's full height
     assert overlap(lifted, female.geometry) > 20 * tolerance(male, female)
+
+
+@pytest.mark.requires_occ
+def test_a_long_male_beam_across_three_females_is_cut_to_a_valid_solid():
+    # as in a grid of 1700: the walls' volumes, once as high as the male beam is long, left cuts out or an invalid solid
+    model = TimberModel(tolerance=Tolerance(unit="MM", absolute=1e-6, relative=1e-6))
+    females = [Beam.from_centerline(Line(Point(x, 1300, 5100), Point(x, 3800, 5100)), width=SIZE, height=SIZE) for x in (150.0, 1850.0, 3550.0)]
+    male = Beam.from_centerline(Line(Point(-250, 2550, 5100), Point(3950, 2550, 5100)), width=SIZE, height=SIZE)
+    for beam in females + [male]:
+        model.add_element(beam)
+    for female in females:
+        XRotationalLapJoint.create(model, male, female, angle=15.0, section=CHEVRON)
+
+    assert not model.process_joinery()
+    geometry = male.geometry
+
+    assert not male.debug_info
+    assert geometry.is_valid

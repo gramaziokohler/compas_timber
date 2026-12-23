@@ -458,6 +458,7 @@ classDiagram
          +taper_angle : float
          +extended : bool
          +segments : list
+         +keep_angles : bool
          +features : list
          +male_beam : Beam
          +female_beam : Beam
