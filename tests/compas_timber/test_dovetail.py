@@ -510,3 +510,47 @@ def test_dovetailtenon_scaled():
     assert scaled.shape == tenon.shape
     assert scaled.shape_radius == tenon.shape_radius * 2.0
     assert scaled.ref_side_index == tenon.ref_side_index
+
+
+@pytest.fixture
+def rotated_beam():
+    frame = Frame(Point(500.0, 300.0, 200.0), Vector(0.6, 0.8, 0.0), Vector(-0.8, 0.6, 0.0))
+    return Beam(frame, length=1000.0, width=80.0, height=120.0)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize(
+    "limited_bottom, shape_radius, fillet_count",
+    [
+        (True, 12.0, 2),
+        (False, 12.0, 0),
+        (True, 20.0, 2),  # half of the width
+        (True, 0.0, 0),
+    ],
+)
+@pytest.mark.parametrize(
+    "processing_type, params",
+    [
+        (DovetailMortise, {"start_x": 400.0}),
+        (DovetailTenon, {"start_x": 100.0, "orientation": OrientationType.START}),
+    ],
+)
+def test_dovetail_apply_fillets_limited_bottom(rotated_beam, processing_type, params, limited_bottom, shape_radius, fillet_count):
+    face_counts = []
+    for shape in (TenonShapeType.SQUARE, TenonShapeType.RADIUS):
+        dovetail = processing_type(
+            start_y=40.0,
+            start_depth=0.0,
+            length_limited_bottom=limited_bottom,
+            length=60.0,
+            width=40.0,
+            cone_angle=10.0,
+            shape=shape,
+            shape_radius=shape_radius,
+            ref_side_index=0,
+            **params
+        )
+        result = dovetail.apply(rotated_beam.compute_elementgeometry(False), rotated_beam)
+        face_counts.append(len(result.faces))
+
+    assert face_counts[1] - face_counts[0] == fillet_count

@@ -541,14 +541,11 @@ class DovetailMortise(BTLxProcessing):
             )
 
         # fillet the edges of the dovetail volume based on the shape
-        if (
-            self.shape != TenonShapeType.SQUARE and not self.length_limited_bottom
-        ):  # TODO: Change negation to affirmation once Brep.fillet is implemented
-            edge_indices = [4, 7] if self.length_limited_bottom else [5, 8]
+        has_corners = self.length_limited_bottom
+        if self.shape != TenonShapeType.SQUARE and self.shape_radius > 0 and has_corners:
             try:
-                dovetail_volume.fillet(
-                    self.shape_radius, [dovetail_volume.edges[edge_indices[0]], dovetail_volume.edges[edge_indices[1]]]
-                )  # TODO: NotImplementedError
+                edges, radius = self._get_fillet_edges_and_radius(dovetail_volume, beam)
+                dovetail_volume.fillet(radius, edges)
             except Exception as e:
                 # dovetail_volume is still in model space here (not yet localized below), geometry is local
                 raise FeatureApplicationError(
@@ -722,6 +719,41 @@ class DovetailMortise(BTLxProcessing):
                 )
 
         return dovetail_volume
+
+    def _get_fillet_edges_and_radius(self, volume, beam):
+        """Gets the edges to fillet and the fillet radius of the dovetail mortise volume.
+
+        Only the two corners at the bottom end are filleted, and only if the length is limited there.
+
+        Parameters
+        ----------
+        volume : :class:`compas.geometry.Brep`
+            The dovetail mortise volume.
+        beam : :class:`compas_timber.elements.Beam`
+            The beam that is cut by this instance.
+
+        Returns
+        -------
+        tuple[list[int], float]
+            The indices of the edges in the volume and the fillet radius.
+
+        """
+        # type: (Brep, Beam) -> tuple[list[int], float]
+        cutting_frame = self.frame_from_params_and_beam(beam)
+        # separates the top end, where the length starts, from the bottom end
+        middle = Plane(cutting_frame.point - cutting_frame.yaxis * self.length * 0.5, cutting_frame.yaxis)
+
+        edges = []
+        for index, edge in enumerate(volume.edges):
+            start, end = edge.start_vertex.point, edge.end_vertex.point
+            if TOL.is_zero((end - start).dot(cutting_frame.normal)):
+                continue  # lies in the front or back face, the corners run from one to the other
+            if is_point_behind_plane(start, middle) and self.length_limited_bottom:
+                edges.append(index)
+
+        # the fillet fails if the two corners of an end touch, which they do at half the width
+        radius = min(self.shape_radius, self.width / 2 - TOL.relative)
+        return edges, radius
 
     def scale(self, factor):
         """Scale the parameters of this processing by a given factor.
