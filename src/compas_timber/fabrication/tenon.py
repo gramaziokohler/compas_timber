@@ -10,6 +10,7 @@ from compas.geometry import angle_vectors_signed
 from compas.geometry import distance_point_point
 from compas.geometry import intersection_line_plane
 from compas.geometry import is_point_behind_plane
+from compas.tolerance import TOL
 from compas_brep import Brep
 
 from compas_timber.errors import FeatureApplicationError
@@ -562,10 +563,11 @@ class Tenon(BTLxProcessing):
                 None, geometry.transformed(beam.modeltransformation), "Failed to generate tenon volume from parameters and beam: {}".format(str(e))
             )
         # fillet the edges of the volume based on the shape
-        if self.shape != TenonShapeType.SQUARE:
+        has_corners = self.length_limited_top or self.length_limited_bottom
+        if self.shape != TenonShapeType.SQUARE and self.shape_radius > 0 and has_corners:
             try:
-                edges = tenon_volume.edges[:8]
-                tenon_volume.fillet(self.shape_radius, edges)
+                edges, radius = self._get_fillet_edges_and_radius(tenon_volume, beam)
+                tenon_volume.fillet(radius, edges)
             except Exception as e:
                 # tenon_volume is still in model space here (not yet localized below), geometry is local
                 raise FeatureApplicationError(
@@ -574,14 +576,15 @@ class Tenon(BTLxProcessing):
                     "Failed to fillet the edges of the tenon volume based on the shape: {}".format(str(e)),
                 )
 
-        tenon_volume.transform(beam.transformation_to_local())
-
         # remove any parts of the volume that exceed the beam geometry. Fails silently.
         for frame in beam.ref_sides[:4]:
             try:
                 tenon_volume = tenon_volume.trimmed(frame)
             except Exception:
                 pass # Fail silently since it won't be possible to trim the tenon if it doesn't exceed the beam geometry.
+
+        tenon_volume.transform(beam.transformation_to_local())
+
         # add tenon volume to geometry
         try:
             geometry = brep_union_first(geometry, tenon_volume)
@@ -681,6 +684,42 @@ class Tenon(BTLxProcessing):
         # get the tenon as a box
         tenon_box = Box(self.width, self.length, self.height, cutting_frame)
         return Brep.from_box(tenon_box)
+
+    def _get_fillet_edges_and_radius(self, volume, beam):
+        """Gets the edges to fillet and the fillet radius of the tenon volume.
+
+        The two corners at the top and the two at the bottom end are filleted, each only if the length is limited there.
+
+        Parameters
+        ----------
+        volume : :class:`compas.geometry.Brep`
+            The tenon volume.
+        beam : :class:`compas_timber.elements.Beam`
+            The beam that is cut by this instance.
+
+        Returns
+        -------
+        tuple[list[int], float]
+            The indices of the edges in the volume and the fillet radius.
+
+        """
+        # type: (Brep, Beam) -> tuple[list[int], float]
+        cutting_frame = self.frame_from_params_and_beam(beam)
+        # separates the top end, where the length starts, from the bottom end
+        middle = Plane(cutting_frame.point - cutting_frame.yaxis * self.length * 0.5, cutting_frame.yaxis)
+
+        edges = []
+        for index, edge in enumerate(volume.edges):
+            start, end = edge.start_vertex.point, edge.end_vertex.point
+            if TOL.is_zero((end - start).dot(cutting_frame.normal)):
+                continue  # lies in the front or back face, the corners run from one to the other
+            is_bottom = is_point_behind_plane(start, middle)
+            if self.length_limited_bottom if is_bottom else self.length_limited_top:
+                edges.append(index)
+
+        # the fillet fails if the two corners of an end touch, which they do at half the width
+        radius = min(self.shape_radius, self.width / 2 - TOL.relative)
+        return edges, radius
 
     def scale(self, factor):
         """Scale the parameters of this processing by a given factor.

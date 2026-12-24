@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from collections import OrderedDict
@@ -417,3 +419,66 @@ def test_tenon_mortise_serialization(processing, boolean_op, cross_beam, mocker)
     restored.apply(mocker.MagicMock(), cross_beam)
 
     volume.fillet.assert_not_called()
+
+
+@pytest.fixture
+def rotated_beam():
+    frame = Frame(Point(500.0, 300.0, 200.0), Vector(0.6, 0.8, 0.0), Vector(-0.8, 0.6, 0.0))
+    return Beam(frame, length=1000.0, width=80.0, height=120.0)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize(
+    "limited_top, limited_bottom, shape_radius, corner_count",
+    [
+        (True, True, 12.0, 4),
+        (True, False, 12.0, 2),
+        (False, True, 12.0, 2),
+        (False, False, 12.0, 0),
+        (True, True, 15.0, 4),  # half of the width
+        (True, True, 0.0, 0),
+    ],
+)
+def test_mortise_apply_fillets_limited_ends(rotated_beam, limited_top, limited_bottom, shape_radius, corner_count):
+    mortise = Mortise(
+        start_x=400.0,
+        start_y=40.0,
+        length_limited_top=limited_top,
+        length_limited_bottom=limited_bottom,
+        length=45.0,
+        width=30.0,
+        depth=35.0,
+        shape=TenonShapeType.RADIUS,
+        shape_radius=shape_radius,
+        ref_side_index=1,
+    )
+    blank = rotated_beam.compute_elementgeometry(False)
+    blank_volume = blank.volume
+
+    result = mortise.apply(blank, rotated_beam)
+
+    removed_by_fillet = corner_count * (1 - math.pi / 4) * shape_radius**2 * 35.0
+    assert blank_volume - result.volume == pytest.approx(45.0 * 30.0 * 35.0 - removed_by_fillet, rel=1e-4)
+
+
+@pytest.mark.requires_occ
+@pytest.mark.parametrize("shape, corner_count", [(TenonShapeType.SQUARE, 0), (TenonShapeType.RADIUS, 4)])
+def test_tenon_apply_adds_tenon_volume(rotated_beam, shape, corner_count):
+    tenon = Tenon(
+        orientation=OrientationType.START,
+        start_x=100.0,
+        start_y=40.0,
+        start_depth=0.0,
+        length=45.0,
+        width=30.0,
+        height=35.0,
+        shape=shape,
+        shape_radius=12.0,
+        ref_side_index=1,
+    )
+
+    result = tenon.apply(rotated_beam.compute_elementgeometry(False), rotated_beam)
+
+    trimmed_beam_volume = 900.0 * 80.0 * 120.0
+    removed_by_fillet = corner_count * (1 - math.pi / 4) * 12.0**2 * 35.0
+    assert result.volume - trimmed_beam_volume == pytest.approx(45.0 * 30.0 * 35.0 - removed_by_fillet, rel=1e-4)
