@@ -28,6 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Added the `StructuralSurfaceData` and `StructuralSurfaceLineData` protobuf messages.
 
 ### Changed
+* Fixed `Mortise.apply()` and `Tenon.apply()` raising a `FeatureApplicationError` for any shape but `square`: they passed edges to `Brep.fillet()`, which takes edge indices.
+* Fixed the corners rounded by `Mortise` and `Tenon`: only the edges along their depth, and only at an end which is limited.
+* Fixed `Tenon.apply()` losing the tenon on a beam which is not at the origin of the model.
+* Fixed `DovetailMortise` and `DovetailTenon` never rounding the corners of a limited bottom end.
 * Changed `PlateHole` to a `FastenerPart`. Holes are now child parts of their `RectangularPlate` in the model tree, and each hole applies its own `Drilling`. `RectangularPlate.holes` is a read-only view over those children, and holes are no longer part of `RectangularPlate.__data__` or `RectangularPlateData`; `PlateHoleData` is now an `ElementData` element. A hole has no geometry of its own (`geometry` is `None`), and the cylinder cut out of the plate is `PlateHole.cutting_geometry`.
 * Changed `Fastener.add_part()` and `FastenerPart.add_part()` to add the part to the model tree right away when the fastener or part is already in a model.
 * Fixed `RectangularPlate` silently dropping hole drillings that failed. A hole now only drills the elements its drill line crosses, and any other drilling error is reported by `TimberModel.process_fasteners()` as a `FastenerApplicationError`, which now also wraps `FeatureApplicationError`.
