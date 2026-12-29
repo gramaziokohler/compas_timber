@@ -13,6 +13,8 @@ from compas.data import json_loads
 from compas.geometry import Line
 from compas.geometry import Point
 from compas.geometry import Polyline
+from compas.tolerance import TOL
+from compas.tolerance import Tolerance
 from compas_model.materials import Concrete
 from compas_model.materials import Material
 from compas_model.materials import Steel
@@ -279,3 +281,63 @@ def test_graph_unknown_edge_attribute_still_roundtrips(model):
     assert other._graph.edge_attribute(edge, "some_future_attribute") == {"a": 1, "b": [2.0, "three"]}
     # and the guid-valued one next to it is still interned
     assert other._graph.edge_attribute(edge, "joints") == model._graph.edge_attribute(edge, "joints")
+
+
+# ---------------------------------------------------------------------------
+# tolerance
+# ---------------------------------------------------------------------------
+
+
+def test_tolerance_standalone_roundtrip():
+    tol = Tolerance(
+        unit="MM",
+        absolute=1e-3,
+        relative=1e-2,
+        angular=1e-4,
+        approximation=1e-2,
+        precision=4,
+        lineardeflection=0.05,
+        angulardeflection=0.2,
+    )
+    other = roundtrip(tol)
+    assert isinstance(other, Tolerance)
+    assert other.__data__ == tol.__data__
+    assert str(other.guid) == str(tol.guid)
+
+
+def test_model_tolerance_preserved_across_global_tol_change():
+    mm_tol = Tolerance(
+        unit="MM",
+        absolute=1e-3,
+        relative=1e-2,
+        angular=1e-4,
+        approximation=1e-2,
+        precision=4,
+        lineardeflection=0.05,
+        angulardeflection=0.2,
+    )
+    model = TimberModel(tolerance=mm_tol)
+    model.add_element(Beam.from_centerline(Line(Point(0, 0, 0), Point(1000, 0, 0)), 100.0, 200.0))
+    payload = pb_dump_bts(model)
+
+    with TOL.temporary(unit="M"):
+        assert TOL.unit == "M"
+        other = pb_load_bts(payload)
+
+    assert other.tolerance.unit == "MM"
+    assert other.tolerance.__data__ == mm_tol.__data__
+    assert str(other.tolerance.guid) == str(mm_tol.guid)
+
+
+def test_model_proto_without_tolerance_defaults_to_tol():
+    from compas_timber.proto.conversions import _model_from_pb
+    from compas_timber.proto.conversions import _model_to_pb
+
+    model = TimberModel(tolerance=Tolerance(unit="MM"))
+    msg = _model_to_pb(model)
+    assert msg.HasField("tolerance")
+    msg.ClearField("tolerance")
+
+    with TOL.temporary(unit="M"):
+        other = _model_from_pb(msg)
+    assert other.tolerance == TOL

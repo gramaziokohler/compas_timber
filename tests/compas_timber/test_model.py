@@ -214,6 +214,93 @@ def test_model_tolerance_provided():
     assert model.tolerance == meters
 
 
+def test_model_tolerance_json_roundtrip_mm_under_meter_global_tol():
+    mm_tol = Tolerance(
+        unit="MM",
+        absolute=1e-3,
+        relative=1e-2,
+        angular=1e-4,
+        approximation=1e-2,
+        precision=4,
+        lineardeflection=0.05,
+        angulardeflection=0.2,
+    )
+    model = TimberModel(tolerance=mm_tol)
+    serialized = json_dumps(model)
+
+    with TOL.temporary(unit="M"):
+        assert TOL.unit == "M"
+        loaded = json_loads(serialized)
+
+    assert loaded.tolerance.unit == "MM"
+    assert loaded.tolerance.__data__ == mm_tol.__data__
+
+
+def test_model_tolerance_json_roundtrip_meters_under_mm_global_tol():
+    assert TOL.unit == "MM"
+    meters = Tolerance(unit="M", absolute=1e-6, relative=1e-3)
+    model = TimberModel(tolerance=meters)
+
+    loaded = json_loads(json_dumps(model))
+    assert loaded.tolerance.unit == "M"
+    assert loaded.tolerance.__data__ == meters.__data__
+
+
+def test_model_tolerance_copy_preserves_tolerance():
+    custom_tol = Tolerance(unit="MM", absolute=1e-3, relative=1e-2, precision=4)
+    model = TimberModel(tolerance=custom_tol)
+
+    with TOL.temporary(unit="M"):
+        assert TOL.unit == "M"
+        copied = model.copy()
+
+    assert copied.tolerance is not model.tolerance
+    assert copied.tolerance.__data__ == custom_tol.__data__
+
+
+def test_model_from_data_without_tolerance_defaults_to_tol():
+    import json
+
+    model = TimberModel(tolerance=Tolerance(unit="MM"))
+    raw = json.loads(json_dumps(model))
+    raw["data"].pop("tolerance")
+
+    with TOL.temporary(unit="M"):
+        loaded = json_loads(json.dumps(raw))
+    assert loaded.tolerance == TOL
+
+    data = model.__data__
+    data["tolerance"] = None
+    assert TimberModel.__from_data__(data).tolerance == TOL
+
+
+def test_deserialized_mm_model_btlx_export_does_not_autoscale():
+    import warnings
+    import xml.etree.ElementTree as ET
+
+    from compas_timber.fabrication import BTLxWriter
+
+    model = TimberModel(tolerance=Tolerance(unit="MM"))
+    model.add_element(Beam(Frame.worldXY(), length=1000.0, width=100.0, height=200.0))
+    serialized = json_dumps(model)
+
+    with TOL.temporary(unit="M"):
+        assert TOL.unit == "M"
+        loaded = json_loads(serialized)
+        writer = BTLxWriter()
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            xml_str = writer.model_to_xml(loaded)
+
+    assert not any("auto-scale" in str(w.message) for w in caught)
+    root = ET.fromstring(xml_str)
+    part = root.find(".//{https://www.design2machine.com}Part")
+    assert part is not None
+    assert part.get("Length") == "1000.000"
+    assert part.get("Width") == "100.000"
+    assert part.get("Height") == "200.000"
+
+
 def test_copy_model_with_processing_jackraftercut_proxy():
     from compas_timber.fabrication import JackRafterCutProxy
     from compas_timber.fabrication import JackRafterCut

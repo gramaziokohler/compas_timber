@@ -23,6 +23,7 @@ from compas.geometry import Point
 from compas.geometry import Polyline
 from compas.geometry import Transformation
 from compas.geometry import Vector
+from compas.tolerance import Tolerance
 from compas_pb.conversions import frame_from_pb
 from compas_pb.conversions import frame_to_pb
 from compas_pb.conversions import line_from_pb
@@ -759,6 +760,8 @@ register(_ColumnFeature, common_pb2.ColumnFeatureData, catchall=None)
 register(_Feature, common_pb2.ModelFeatureBaseData, catchall=None)
 register_wrapper(common_pb2.ModelFeatureData)
 
+register(Tolerance, common_pb2.ToleranceData, catchall=None)
+
 
 # ---------------------------------------------------------------------------
 # element tree
@@ -945,7 +948,7 @@ def _graph_from_pb(msg):
 # nested element, joint or tree node is touched, and written out once they all
 # have been.
 
-_MODEL_FIELDS = ("transformation", "elements", "materials", "joints")
+_MODEL_FIELDS = ("transformation", "elements", "materials", "joints", "tolerance")
 
 
 def _model_to_pb(obj):
