@@ -11,7 +11,7 @@ import "compas_timber/proto/connections.proto";
 // TimberModel (compas_timber.model).
 //
 // TimberModel.__data__ is compas_model's Model data (transformation, elements,
-// materials, tree, graph) plus `joints`.
+// materials, tree, graph) plus `joints` and `tolerance`.
 
 // A compas_model Material. The set of material classes is closed (Material and
 // its three subclasses), so a oneof beats an AnyData with a packed type_url.
@@ -117,4 +117,5 @@ message TimberModelData {
   optional ElementTreeData tree = 13;
   optional InteractionGraphData graph = 14;
   repeated JointData joints = 15;
+  optional ToleranceData tolerance = 16;
 }

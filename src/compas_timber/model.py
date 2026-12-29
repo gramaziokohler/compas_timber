@@ -9,6 +9,7 @@ from typing import cast
 from compas.geometry import Point
 from compas.geometry import Transformation
 from compas.tolerance import TOL
+from compas.tolerance import Tolerance
 from compas_model.elements import Element
 from compas_model.models import Model
 
@@ -74,12 +75,16 @@ class TimberModel(Model):
     def __data__(self):
         data = super().__data__
         data["joints"] = self._joints
+        data["tolerance"] = self._tolerance
         # Fasteners are now regular elements in the model tree, so they serialize with the rest of the elements.
         return data
 
     @classmethod
     def __from_data__(cls, data):
         model = super().__from_data__(data)
+        tolerance = data.get("tolerance")
+        if tolerance is not None:
+            model._tolerance = Tolerance.__from_data__(tolerance) if isinstance(tolerance, dict) else tolerance
         joints_data = data["joints"]
         for guid_str, joint in joints_data.items():
             model._joints[guid_str] = joint

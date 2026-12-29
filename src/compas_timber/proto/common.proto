@@ -65,3 +65,17 @@ message ModelFeatureData {
     ColumnFeatureData column_feature = 4;
   }
 }
+
+// compas.tolerance.Tolerance
+message ToleranceData {
+  GuidRef guid = 1;
+  optional string name = 2;
+  optional string unit = 10;
+  optional double absolute = 11;
+  optional double relative = 12;
+  optional double angular = 13;
+  optional double approximation = 14;
+  optional int32 precision = 15;
+  optional double lineardeflection = 16;
+  optional double angulardeflection = 17;
+}
